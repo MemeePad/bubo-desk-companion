@@ -72,6 +72,9 @@
   .recbar span { background: var(--panel); border-radius: 18px; padding: 8px 16px; font-size: 14px; }
   .recbar.on { display: flex; }
   .recbar .dot { color: #ff3b5c; animation: pulse 1s infinite; }
+  .recbar { gap: 8px; align-items: center; }
+  .recbar button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--panel);
+    color: var(--ink); font-size: 15px; }
   @keyframes pulse { 50% { opacity: .3; } }
 
   dialog { background: var(--panel); color: var(--ink); border: 0; border-radius: 22px; padding: 22px;
@@ -98,11 +101,11 @@
   <button class="gear" id="gear" aria-label="Settings">⚙︎</button>
 </header>
 <main id="list"></main>
-<div class="recbar" id="recbar"><span><b class="dot">●</b> <b id="recTime">0:00</b> · let go to send, slide away to cancel</span></div>
+<div class="recbar" id="recbar"><span><b class="dot">●</b> <b id="recTime">0:00</b> · tap ➤ to send</span><button id="recCancel" aria-label="Cancel">✕</button></div>
 <footer>
   <button class="round" id="heartBtn" aria-label="Send a heart">♥</button>
   <textarea id="text" rows="1" placeholder="Write to Bubo…"></textarea>
-  <button class="round" id="mainBtn" aria-label="Hold to record">🎙</button>
+  <button class="round" id="mainBtn" aria-label="Record a voice note">🎙</button>
 </footer>
 <div class="toast" id="toast"></div>
 
@@ -180,7 +183,7 @@ function render() {
   const list = $("list");
   list.innerHTML = "";
   if (!msgs.length) {
-    list.innerHTML = `<div class="empty">Write something sweet, or hold 🎙 to send a voice note.<br>Bubo will glow pink and show it.</div>`;
+    list.innerHTML = `<div class="empty">Write something sweet, or tap 🎙 to record a voice note.<br>Bubo will glow pink and show it.</div>`;
     return;
   }
   let lastDay = "";
@@ -286,21 +289,36 @@ async function sendHeart() {
   try { await publish("♥", { tags: "bubo-heart" }); toast("♥ sent"); } catch { toast("Couldn't send"); }
 }
 
-let rec = null, recChunks = [], recStart = 0, recTimer = 0, cancelRec = false;
+let rec = null, recChunks = [], recStart = 0, recTimer = 0, cancelRec = false, starting = false, micStream = null;
+
+async function getMic() {
+  if (micStream && micStream.getAudioTracks().some((t) => t.readyState === "live")) return micStream;
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  return micStream;
+}
+
+function releaseMic() {
+  if (rec) stopRec(true);
+  if (micStream) micStream.getTracks().forEach((t) => t.stop());
+  micStream = null;
+}
 
 async function startRec() {
   if (!key) return openSetup();
+  if (rec || starting) return;
+  starting = true;
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-  catch { return toast("Allow the microphone to send voice notes"); }
+  try { stream = await getMic(); }
+  catch { starting = false; return toast("Allow the microphone to send voice notes"); }
+  starting = false;
   recChunks = []; cancelRec = false;
   const recorder = new MediaRecorder(stream);
   rec = recorder;
   recorder.ondataavailable = (e) => e.data.size && recChunks.push(e.data);
   recorder.onstop = async () => {
-    stream.getTracks().forEach((t) => t.stop());
     const ms = Date.now() - recStart;
-    if (cancelRec || ms < 600) { if (!cancelRec) toast("Hold the button while you talk"); return; }
+    if (cancelRec) return toast("Cancelled");
+    if (ms < 600) return toast("Too short, tap 🎙 again and talk");
     try {
       const wav = await toWav(new Blob(recChunks, { type: recorder.mimeType || "audio/mp4" }));
       toast("Sending…");
@@ -308,10 +326,12 @@ async function startRec() {
       toast("Voice note sent ♥");
     } catch (e) { toast(`Couldn't send the voice note (${e && e.message ? e.message : e})`); console.error(e); }
   };
-  recorder.start(250);
+  recorder.start();
   recStart = Date.now();
   $("mainBtn").classList.add("rec");
+  $("mainBtn").textContent = "➤";
   $("recbar").classList.add("on");
+  $("recTime").textContent = "0:00";
   recTimer = setInterval(() => {
     const s = (Date.now() - recStart) / 1000;
     $("recTime").textContent = dur(s);
@@ -325,8 +345,10 @@ function stopRec(cancel) {
   clearInterval(recTimer);
   $("mainBtn").classList.remove("rec");
   $("recbar").classList.remove("on");
-  if (rec.state !== "inactive") rec.stop();
+  const r = rec;
   rec = null;
+  setMain();
+  if (r.state !== "inactive") r.stop();
 }
 
 async function toWav(blob) {
@@ -360,21 +382,17 @@ async function toWav(blob) {
 
 const text = $("text"), mainBtn = $("mainBtn");
 function grow() { text.style.height = "auto"; text.style.height = Math.min(120, text.scrollHeight) + "px"; }
-function setMain() { mainBtn.textContent = text.value.trim() ? "➤" : "🎙"; }
+function setMain() { mainBtn.textContent = rec || text.value.trim() ? "➤" : "🎙"; }
 text.addEventListener("input", () => { grow(); setMain(); });
 text.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !("ontouchstart" in window)) { e.preventDefault(); sendText(); } });
 
-let downY = 0;
-mainBtn.addEventListener("pointerdown", (e) => {
-  if (text.value.trim()) return;
-  e.preventDefault(); downY = e.clientY;
-  mainBtn.setPointerCapture(e.pointerId);
+mainBtn.addEventListener("click", () => {
+  if (rec) return stopRec(false);
+  if (text.value.trim()) return sendText();
   startRec();
 });
-mainBtn.addEventListener("pointermove", (e) => { if (rec && Math.abs(e.clientY - downY) > 90) { stopRec(true); toast("Cancelled"); } });
-mainBtn.addEventListener("pointerup", () => { if (rec) stopRec(false); });
-mainBtn.addEventListener("pointercancel", () => stopRec(true));
-mainBtn.addEventListener("click", () => { if (text.value.trim()) sendText(); });
+$("recCancel").onclick = () => stopRec(true);
+document.addEventListener("visibilitychange", () => { if (document.hidden) releaseMic(); });
 $("heartBtn").onclick = sendHeart;
 
 function openSetup() {
