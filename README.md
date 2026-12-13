@@ -49,8 +49,6 @@ The large digits for the time, date and temperature are never perfectly straight
   <img src="images/palettes.png" alt="The 24 hourly clock palettes" width="520">
 </p>
 
-The sheet can be regenerated with `firmware/tools/preview_palettes.py`.
-
 ### Overlays
 
 Some screens open on top of the current page and close back to it.
