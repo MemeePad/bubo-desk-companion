@@ -270,6 +270,8 @@ Touch is calibrated at boot, so the head should not be touched while Bubo starts
 | `tsens <percent>` | Touch sensitivity, default 16 |
 | `recal` | Recalibrate touch |
 | `ring <r> <g> <b>`, `ring off`, `ring auto` | Manual LED ring colour |
+| `ringraw <r> <g> <b>` | Raw LED values, without the brightness limit |
+| `ringinfo` | Current ring colour, day level, brightness limit and peak LED values |
 | `mood <r> <g> <b>`, `mood auto` | Ring colour, or the hourly colour |
 | `breath on\|off` | Breathing light |
 | `scan` | Scan for Wi-Fi networks |
