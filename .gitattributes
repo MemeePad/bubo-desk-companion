@@ -1,0 +1,3 @@
+firmware/src/glyphs.h linguist-generated
+*.h linguist-language=C++
+docs/** linguist-documentation=false
