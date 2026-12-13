@@ -271,23 +271,10 @@ Touch is calibrated at boot, so the head should not be touched while Bubo starts
 | `ring <r> <g> <b>`, `ring off`, `ring auto` | Manual LED ring colour |
 | `mood <r> <g> <b>`, `mood auto` | Ring colour, or the hourly colour |
 | `breath on\|off` | Breathing light |
-| `shot` | Screen capture for `tools/shot.py` |
 | `scan` | Scan for Wi-Fi networks |
 | `reboot` | Restart |
 
 Settings changed through these commands are saved on the device.
-
-### Tools
-
-The scripts in `firmware/tools` use COM3 unless the `BUBO_PORT` environment variable is set.
-
-| Script | Purpose |
-|---|---|
-| `send.py "status" "page clock"` | Send commands and print the replies |
-| `shot.py out.png` | Save a capture of the screen |
-| `spotify_auth.py <CLIENT_ID>` | Spotify login from a computer over USB |
-| `gen_glyphs.py` | Regenerate `src/glyphs.h` from the Nunito font |
-| `preview_palettes.py` | Render the 24 hourly clock palettes to an image |
 
 ## Phone app
 
