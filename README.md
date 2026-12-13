@@ -113,13 +113,13 @@ Each tap during the night cycles through three states, and the last choice is ke
 2. LED ring and screen off
 3. LED ring and screen on, dimmed
 
-A hold wakes Bubo up. If nothing touches it for 5 minutes, it goes back to sleep.
+A hold wakes Bubo up. Woken before midnight, it stays awake until midnight. After midnight it goes back to sleep after 15 minutes without a touch, but waits for a running pomodoro or a recording to finish first.
 
 ### Light and sound
 
 The 12 LED ring in the body shines down through a translucent cap into the base. During the day it follows the clock's hour colours and breathes slowly. On the Spotify page it shows the two main colours of the album cover, drifting slowly around the ring. It swells pink on a caress and is limited to about 28 % brightness to keep the enclosure cool. Screen and ring brightness follow the time of day.
 
-Sounds are short notes from a C major pentatonic scale, rising for positive events and falling for endings. Volume is lower in the evening and muted during night mode.
+Sounds are short notes from a C major pentatonic scale, rising for positive events and falling for endings. Sounds play whenever Bubo is awake, a little quieter before 09:00 and gradually quieter through the evening after 21:00. While Bubo sleeps it makes no sound.
 
 ## Bill of materials
 
@@ -249,6 +249,7 @@ Touch is calibrated at boot, so the head should not be touched while Bubo starts
 | `night 0\|1\|2` | Night mode lighting state |
 | `bl 0-100` | Backlight level |
 | `vol 0-100` | Speaker volume |
+| `sfx 0-11` | Play one of the sounds at full volume |
 | `rot 0-3` | Display rotation, default 2 |
 | `face neutral\|happy\|sleep\|listen\|love\|curious\|focus` | Show an expression |
 | `tap [1\|2\|3]`, `caress`, `hold`, `love` | Simulate a gesture |
