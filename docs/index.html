@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#0e0d12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<title>Bubo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0e0d12; --panel: #1a1820; --line: #2a2731; --ink: #fff4e4; --soft: #b9adb5;
+    --love: #ff5f78; --love-light: #ff96b4; --iris: #4691eb; --bubo: #24212b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font-family: Nunito, ui-rounded, system-ui, sans-serif; font-weight: 600; }
+  body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+
+  header { padding: calc(env(safe-area-inset-top) + 14px) 18px 12px; display: flex; align-items: center; gap: 14px;
+    border-bottom: 1px solid var(--line); }
+  .face { width: 58px; height: 40px; background: #000; border-radius: 14px; display: flex; align-items: center;
+    justify-content: center; gap: 8px; flex: none; }
+  .eye { width: 16px; height: 16px; border-radius: 50%; background: var(--ink); border: 2px solid #000;
+    position: relative; transition: transform .26s cubic-bezier(.34,1.56,.64,1); animation: blink 5.2s infinite; }
+  .eye::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--iris);
+    box-shadow: inset 0 0 0 3px var(--iris), inset 0 0 0 10px #0a0e1c; }
+  .face.love .eye { background: none; border: 0; animation: none; transform: scale(1.1); }
+  .face.love .eye::after { inset: 0; background: none; box-shadow: none; content: "♥"; color: var(--love);
+    font-size: 19px; line-height: 16px; text-align: center; }
+  @keyframes blink { 0%, 96%, 100% { transform: scaleY(1); } 98% { transform: scaleY(.1); } }
+  header h1 { font-size: 21px; font-weight: 900; margin: 0; letter-spacing: .2px; }
+  header .sub { font-size: 13px; color: var(--soft); }
+  header .gear { margin-left: auto; background: none; border: 0; color: var(--soft); font-size: 22px; padding: 6px; }
+
+  main { flex: 1; overflow-y: auto; padding: 16px 14px 8px; display: flex; flex-direction: column; gap: 6px;
+    overscroll-behavior: contain; }
+  .day { align-self: center; font-size: 12px; color: var(--soft); margin: 10px 0 4px; }
+  .msg { max-width: 78%; padding: 10px 14px; border-radius: 20px; font-size: 16px; line-height: 1.35;
+    word-wrap: break-word; white-space: pre-wrap; animation: pop .26s cubic-bezier(.34,1.56,.64,1); }
+  @keyframes pop { from { transform: scale(.85); opacity: 0; } }
+  .me { align-self: flex-end; background: var(--love); color: #fff; border-bottom-right-radius: 6px; }
+  .her { align-self: flex-start; background: var(--bubo); border-bottom-left-radius: 6px; }
+  .msg .t { display: block; font-size: 11px; opacity: .6; margin-top: 3px; text-align: right; }
+  .heart { font-size: 34px; background: none !important; padding: 0 4px; }
+  .sys { align-self: center; font-size: 12.5px; color: var(--soft); padding: 2px 10px; }
+  .voice { display: flex; align-items: center; gap: 10px; min-width: 200px; }
+  .voice button { width: 36px; height: 36px; border-radius: 50%; border: 0; flex: none; font-size: 14px;
+    background: rgba(255,255,255,.92); color: var(--love); }
+  .her .voice button { background: var(--love); color: #fff; }
+  .voice .bar { flex: 1; height: 5px; border-radius: 3px; background: rgba(255,255,255,.3); overflow: hidden; }
+  .voice .bar i { display: block; height: 100%; width: 0; background: currentColor; }
+  .empty { margin: auto; text-align: center; color: var(--soft); font-size: 15px; padding: 30px; line-height: 1.5; }
+
+  footer { padding: 8px 10px calc(env(safe-area-inset-bottom) + 10px); display: flex; gap: 8px; align-items: flex-end;
+    border-top: 1px solid var(--line); background: var(--bg); }
+  textarea { flex: 1; resize: none; max-height: 120px; min-height: 44px; padding: 11px 15px; border-radius: 22px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; font-size: 16px; }
+  textarea:focus { outline: none; border-color: #4a4552; }
+  .round { width: 44px; height: 44px; border-radius: 50%; border: 0; flex: none; font-size: 19px; display: grid;
+    place-items: center; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #heartBtn { background: var(--panel); color: var(--love); }
+  #mainBtn { background: var(--love); color: #fff; transition: transform .14s; }
+  #mainBtn.rec { transform: scale(1.25); background: #ff3b5c; box-shadow: 0 0 0 8px rgba(255,95,120,.25); }
+  .recbar { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 72px); display: none;
+    justify-content: center; }
+  .recbar span { background: var(--panel); border-radius: 18px; padding: 8px 16px; font-size: 14px; }
+  .recbar.on { display: flex; }
+  .recbar .dot { color: #ff3b5c; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+
+  dialog { background: var(--panel); color: var(--ink); border: 0; border-radius: 22px; padding: 22px;
+    width: min(92vw, 420px); font-size: 15px; line-height: 1.45; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog h2 { margin: 0 0 10px; font-size: 20px; font-weight: 900; }
+  dialog label { display: block; margin: 12px 0 4px; color: var(--soft); font-size: 13px; }
+  dialog input { width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); font: inherit; }
+  dialog code { background: var(--bg); padding: 2px 6px; border-radius: 6px; font-size: 13px; word-break: break-all; }
+  .btn { display: block; width: 100%; margin-top: 14px; padding: 13px; border: 0; border-radius: 14px; font: inherit;
+    font-weight: 800; background: var(--love); color: #fff; text-align: center; text-decoration: none; }
+  .btn.ghost { background: var(--bg); color: var(--ink); }
+  .toast { position: fixed; top: calc(env(safe-area-inset-top) + 76px); left: 50%; transform: translateX(-50%);
+    background: #2c2833; padding: 9px 16px; border-radius: 14px; font-size: 14px; opacity: 0; transition: opacity .26s;
+    pointer-events: none; }
+  .toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <div class="face" id="face"><div class="eye"></div><div class="eye"></div></div>
+  <div><h1>Bubo</h1><div class="sub" id="sub">…</div></div>
+  <button class="gear" id="gear" aria-label="Settings">⚙︎</button>
+</header>
+<main id="list"></main>
+<div class="recbar" id="recbar"><span><b class="dot">●</b> <b id="recTime">0:00</b> · let go to send, slide away to cancel</span></div>
+<footer>
+  <button class="round" id="heartBtn" aria-label="Send a heart">♥</button>
+  <textarea id="text" rows="1" placeholder="Write to Bubo…"></textarea>
+  <button class="round" id="mainBtn" aria-label="Hold to record">🎙</button>
+</footer>
+<div class="toast" id="toast"></div>
+
+<dialog id="setup">
+  <h2>Pair with Bubo</h2>
+  <p>Type <code>chat</code> into Bubo's serial console and open the pairing link it prints, or paste the key here.</p>
+  <label>Link key</label><input id="keyIn" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <label>Your name (Bubo shows "from ...")</label><input id="meIn" autocomplete="off">
+  <label>Their name (shown on top)</label><input id="nameIn" autocomplete="off">
+  <button class="btn" id="saveBtn">Save</button>
+  <h2 style="margin-top:22px">Notifications</h2>
+  <p>Install the free <b>ntfy</b> app, add a subscription on <code>ntfy.sh</code> with the topic below, and your phone
+    buzzes whenever Bubo sends a voice note or a heart.</p>
+  <p><code id="outTopic"></code></p>
+  <a class="btn ghost" id="ntfyLink" href="#">Open in the ntfy app</a>
+  <button class="btn ghost" id="closeBtn">Close</button>
+</dialog>
+
+<script>
+"use strict";
+const NTFY = "https://ntfy.sh";
+const RATE = 16000;
+const MAX_REC_MS = 60000;
+const $ = (id) => document.getElementById(id);
+
+const hash = new URLSearchParams(location.hash.slice(1));
+if (hash.get("k")) {
+  localStorage.key_ = hash.get("k");
+  history.replaceState(null, "", location.pathname);
+}
+let key = localStorage.key_ || "";
+let herName = localStorage.her_ || "";
+let myName = localStorage.me_ || "";
+const topicIn = () => `bubo-${key}-in`, topicOut = () => `bubo-${key}-out`;
+
+let msgs = JSON.parse(localStorage.msgs || "[]");
+let since = localStorage.since || "";
+const save = () => {
+  if (msgs.length > 400) msgs = msgs.slice(-400);
+  localStorage.msgs = JSON.stringify(msgs);
+  localStorage.since = since;
+};
+
+const db = new Promise((ok) => {
+  const r = indexedDB.open("bubo", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("voice");
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => ok(null);
+});
+async function putVoice(id, blob) {
+  const d = await db; if (!d) return;
+  d.transaction("voice", "readwrite").objectStore("voice").put(blob, id);
+}
+async function getVoice(id) {
+  const d = await db; if (!d) return null;
+  return new Promise((ok) => {
+    const r = d.transaction("voice").objectStore("voice").get(id);
+    r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null);
+  });
+}
+
+const fmtTime = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const fmtDay = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+const dur = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+
+function kindOf(m) {
+  const tags = m.tags || [];
+  if (m.attachment || tags.includes("bubo-voice")) return "voice";
+  if (tags.includes("bubo-heart") || tags.includes("heart") || /^[\s♥❤️💕💖]+$/.test(m.message || "")) return "heart";
+  if (tags.includes("eyes")) return "sys";
+  return "text";
+}
+
+function render() {
+  const list = $("list");
+  list.innerHTML = "";
+  if (!msgs.length) {
+    list.innerHTML = `<div class="empty">Write something sweet, or hold 🎙 to send a voice note.<br>Bubo will glow pink and show it.</div>`;
+    return;
+  }
+  let lastDay = "";
+  for (const m of msgs) {
+    const day = fmtDay(m.time);
+    if (day !== lastDay) { list.insertAdjacentHTML("beforeend", `<div class="day">${day}</div>`); lastDay = day; }
+    const mine = m.topic === topicIn(), k = kindOf(m);
+    const el = document.createElement("div");
+    if (k === "sys") {
+      el.className = "sys";
+      el.textContent = `👀 ${herName || "Bubo"} opened your note · ${fmtTime(m.time)}`;
+    } else if (k === "heart") {
+      el.className = `msg heart ${mine ? "me" : "her"}`;
+      el.innerHTML = `<span style="color:var(--love)">♥</span>`;
+      el.title = fmtTime(m.time);
+    } else if (k === "voice") {
+      el.className = `msg ${mine ? "me" : "her"}`;
+      el.innerHTML = `<div class="voice"><button>▶</button><div class="bar"><i></i></div><small>${
+        (m.message || "").match(/\d+:\d\d/)?.[0] || ""}</small></div><span class="t">${fmtTime(m.time)}</span>`;
+      wireVoice(el, m);
+    } else {
+      el.className = `msg ${mine ? "me" : "her"}`;
+      el.textContent = m.message;
+      el.insertAdjacentHTML("beforeend", `<span class="t">${fmtTime(m.time)}</span>`);
+    }
+    list.appendChild(el);
+  }
+  list.scrollTop = list.scrollHeight;
+}
+
+let playing = null;
+function wireVoice(el, m) {
+  const btn = el.querySelector("button"), bar = el.querySelector(".bar i");
+  btn.onclick = async () => {
+    if (playing) { playing.pause(); playing.onend?.(); if (playing.btn === btn) { playing = null; return; } }
+    let blob = await getVoice(m.id);
+    if (!blob && m.attachment) {
+      try { blob = await (await fetch(m.attachment.url)).blob(); putVoice(m.id, blob); }
+      catch { return toast("That voice note has expired"); }
+    }
+    if (!blob) return toast("That voice note has expired");
+    const a = new Audio(URL.createObjectURL(blob));
+    a.btn = btn;
+    playing = a;
+    btn.textContent = "❚❚";
+    a.ontimeupdate = () => { bar.style.width = `${(100 * a.currentTime) / (a.duration || 1)}%`; };
+    a.onend = a.onended = () => { btn.textContent = "▶"; bar.style.width = "0"; if (playing === a) playing = null; };
+    a.play();
+  };
+}
+
+function toast(t) {
+  const el = $("toast");
+  el.textContent = t; el.classList.add("on");
+  clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove("on"), 2200);
+}
+
+function loveFace() {
+  $("face").classList.add("love");
+  clearTimeout(loveFace.h); loveFace.h = setTimeout(() => $("face").classList.remove("love"), 2400);
+}
+
+async function poll() {
+  if (!key) return;
+  try {
+    const r = await fetch(`${NTFY}/${topicIn()},${topicOut()}/json?poll=1&since=${since || "12h"}`);
+    if (!r.ok) throw 0;
+    const lines = (await r.text()).split("\n").filter(Boolean);
+    let fromHer = false, changed = false;
+    for (const l of lines) {
+      const m = JSON.parse(l);
+      if (m.event !== "message") continue;
+      since = m.id;
+      if (msgs.some((x) => x.id === m.id)) continue;
+      msgs.push({ id: m.id, time: m.time, topic: m.topic, message: m.message, tags: m.tags, attachment: m.attachment });
+      changed = true;
+      if (m.topic === topicOut()) fromHer = true;
+      if (m.attachment && m.topic === topicOut())
+        fetch(m.attachment.url).then((x) => x.blob()).then((b) => putVoice(m.id, b)).catch(() => {});
+    }
+    if (changed) { msgs.sort((a, b) => a.time - b.time); save(); render(); }
+    if (fromHer) loveFace();
+    $("sub").textContent = herName ? `${herName}'s little robot` : "connected";
+  } catch { $("sub").textContent = "offline…"; }
+}
+
+async function publish(body, params) {
+  const q = new URLSearchParams({ ...params, ...(myName ? { title: myName } : {}) }).toString();
+  const r = await fetch(`${NTFY}/${topicIn()}${q ? "?" + q : ""}`, { method: "POST", body });
+  if (!r.ok) throw new Error(r.status);
+  setTimeout(poll, 300);
+}
+
+async function sendText() {
+  const t = $("text").value.trim();
+  if (!t || !key) return;
+  $("text").value = ""; grow(); setMain();
+  try { await publish(t); } catch { $("text").value = t; toast("Couldn't send, try again"); }
+}
+
+async function sendHeart() {
+  if (!key) return;
+  try { await publish("♥", { tags: "bubo-heart" }); toast("♥ sent"); } catch { toast("Couldn't send"); }
+}
+
+let rec = null, recChunks = [], recStart = 0, recTimer = 0, cancelRec = false;
+
+async function startRec() {
+  if (!key) return openSetup();
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch { return toast("Allow the microphone to send voice notes"); }
+  recChunks = []; cancelRec = false;
+  rec = new MediaRecorder(stream);
+  rec.ondataavailable = (e) => e.data.size && recChunks.push(e.data);
+  rec.onstop = async () => {
+    stream.getTracks().forEach((t) => t.stop());
+    const ms = Date.now() - recStart;
+    if (cancelRec || ms < 600) { if (!cancelRec) toast("Hold the button while you talk"); return; }
+    try {
+      const wav = await toWav(new Blob(recChunks, { type: rec.mimeType }));
+      toast("Sending…");
+      await publish(new Blob([wav]), { filename: "voice.wav", tags: "bubo-voice", message: `voice note (${dur(ms / 1000)})` });
+      toast("Voice note sent ♥");
+    } catch (e) { toast("Couldn't send the voice note"); console.error(e); }
+  };
+  rec.start(250);
+  recStart = Date.now();
+  $("mainBtn").classList.add("rec");
+  $("recbar").classList.add("on");
+  recTimer = setInterval(() => {
+    const s = (Date.now() - recStart) / 1000;
+    $("recTime").textContent = dur(s);
+    if (s * 1000 >= MAX_REC_MS) stopRec(false);
+  }, 200);
+}
+
+function stopRec(cancel) {
+  if (!rec) return;
+  cancelRec = cancel;
+  clearInterval(recTimer);
+  $("mainBtn").classList.remove("rec");
+  $("recbar").classList.remove("on");
+  if (rec.state !== "inactive") rec.stop();
+  rec = null;
+}
+
+async function toWav(blob) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = await ctx.decodeAudioData(await blob.arrayBuffer());
+  ctx.close();
+  const off = new OfflineAudioContext(1, Math.ceil(src.duration * RATE), RATE);
+  const node = off.createBufferSource();
+  node.buffer = src; node.connect(off.destination); node.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  let peak = 0.01;
+  for (const v of pcm) peak = Math.max(peak, Math.abs(v));
+  const g = Math.min(6, 0.8 / peak);
+  const buf = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(buf);
+  const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); str(8, "WAVEfmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, RATE, true);
+  v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i] * g)) * 32767, true);
+  return buf;
+}
+
+const text = $("text"), mainBtn = $("mainBtn");
+function grow() { text.style.height = "auto"; text.style.height = Math.min(120, text.scrollHeight) + "px"; }
+function setMain() { mainBtn.textContent = text.value.trim() ? "➤" : "🎙"; }
+text.addEventListener("input", () => { grow(); setMain(); });
+text.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !("ontouchstart" in window)) { e.preventDefault(); sendText(); } });
+
+let downY = 0;
+mainBtn.addEventListener("pointerdown", (e) => {
+  if (text.value.trim()) return;
+  e.preventDefault(); downY = e.clientY;
+  mainBtn.setPointerCapture(e.pointerId);
+  startRec();
+});
+mainBtn.addEventListener("pointermove", (e) => { if (rec && Math.abs(e.clientY - downY) > 90) { stopRec(true); toast("Cancelled"); } });
+mainBtn.addEventListener("pointerup", () => { if (rec) stopRec(false); });
+mainBtn.addEventListener("pointercancel", () => stopRec(true));
+mainBtn.addEventListener("click", () => { if (text.value.trim()) sendText(); });
+$("heartBtn").onclick = sendHeart;
+
+function openSetup() {
+  $("keyIn").value = key; $("meIn").value = myName; $("nameIn").value = herName;
+  $("outTopic").textContent = key ? topicOut() : "(pair first)";
+  $("ntfyLink").href = key ? `ntfy://ntfy.sh/${topicOut()}` : "#";
+  $("setup").showModal();
+}
+$("gear").onclick = openSetup;
+$("closeBtn").onclick = () => $("setup").close();
+$("saveBtn").onclick = () => {
+  const k = $("keyIn").value.trim().toLowerCase();
+  if (k !== key) { key = k; msgs = []; since = ""; save(); }
+  const me = $("meIn").value.trim();
+  if (!me) { toast("Add your name"); return; }
+  myName = me; localStorage.me_ = myName;
+  herName = $("nameIn").value.trim(); localStorage.her_ = herName;
+  localStorage.key_ = key;
+  $("setup").close(); render(); poll();
+};
+
+render();
+if (!key || !myName) openSetup(); else poll();
+let timer = setInterval(poll, 4000);
+document.addEventListener("visibilitychange", () => {
+  clearInterval(timer);
+  timer = setInterval(poll, document.hidden ? 30000 : 4000);
+  if (!document.hidden) poll();
+});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>

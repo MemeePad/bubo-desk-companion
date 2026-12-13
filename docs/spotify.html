@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bubo · Spotify</title>
+<style>
+  body { background: #0e0d12; color: #fff4e4; font: 600 17px ui-rounded, system-ui, sans-serif; max-width: 420px;
+    margin: auto; padding: 40px 24px; text-align: center; }
+  h1 { font-size: 26px; }
+  a { display: block; background: #ff5f78; color: #fff; border-radius: 16px; padding: 15px; text-decoration: none;
+    margin-top: 20px; font-weight: 800; }
+  p { color: #b9adb5; line-height: 1.5; }
+</style>
+</head>
+<body>
+<h1 id="h">Almost done ♥</h1>
+<p id="p">Taking you back to Bubo…</p>
+<a id="go" href="#" hidden>Back to Bubo</a>
+<script>
+const q = new URLSearchParams(location.search);
+const code = q.get("code"), state = q.get("state") || "", err = q.get("error");
+const ip = state.split("~")[0];
+if (err) {
+  document.getElementById("h").textContent = "Spotify said no";
+  document.getElementById("p").textContent = `(${err}) Go back to bubo.local and try again.`;
+} else if (code && /^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+  const url = `http://${ip}/spotify/cb?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`;
+  const a = document.getElementById("go");
+  a.href = url; a.hidden = false;
+  document.getElementById("p").textContent = "If nothing happens, tap the button (your phone must be on the same Wi-Fi as Bubo).";
+  setTimeout(() => { location.href = url; }, 600);
+} else {
+  document.getElementById("h").textContent = "Hmm";
+  document.getElementById("p").textContent = "Open http://bubo.local on the home Wi-Fi to connect Spotify.";
+}
+</script>
+</body>
+</html>
