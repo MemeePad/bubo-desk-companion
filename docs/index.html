@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#0e0d12">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -20,19 +20,19 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
     font-family: Nunito, ui-rounded, system-ui, sans-serif; font-weight: 600; }
-  body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; touch-action: pan-y;
+    overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 
   header { padding: calc(env(safe-area-inset-top) + 14px) 18px 12px; display: flex; align-items: center; gap: 14px;
     border-bottom: 1px solid var(--line); }
-  .face { width: 58px; height: 40px; background: #000; border-radius: 14px; display: flex; align-items: center;
-    justify-content: center; gap: 8px; flex: none; }
-  .eye { width: 16px; height: 16px; border-radius: 50%; background: var(--ink); border: 2px solid #000;
-    position: relative; transition: transform .26s cubic-bezier(.34,1.56,.64,1); animation: blink 5.2s infinite; }
-  .eye::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--iris);
-    box-shadow: inset 0 0 0 3px var(--iris), inset 0 0 0 10px #0a0e1c; }
-  .face.love .eye { background: none; border: 0; animation: none; transform: scale(1.1); }
-  .face.love .eye::after { inset: 0; background: none; box-shadow: none; content: "♥"; color: var(--love);
-    font-size: 19px; line-height: 16px; text-align: center; }
+  .face { width: 58px; height: 40px; flex: none; display: block; }
+  .face .eye { animation: blink 5.2s infinite; transition: transform .26s cubic-bezier(.34,1.56,.64,1); }
+  .face .eye:nth-of-type(2) { animation-delay: .04s; }
+  .face .hrt { opacity: 0; transform: scale(.4); transform-box: fill-box; transform-origin: center;
+    transition: opacity .26s, transform .26s cubic-bezier(.34,1.56,.64,1); }
+  .face.love .eye { animation: none; }
+  .face.love .eye circle { opacity: 0; transition: opacity .14s; }
+  .face.love .hrt { opacity: 1; transform: scale(1); }
   @keyframes blink { 0%, 96%, 100% { transform: scaleY(1); } 98% { transform: scaleY(.1); } }
   header h1 { font-size: 21px; font-weight: 900; margin: 0; letter-spacing: .2px; }
   header .sub { font-size: 13px; color: var(--soft); }
@@ -57,7 +57,7 @@
   .voice .bar i { display: block; height: 100%; width: 0; background: currentColor; }
   .empty { margin: auto; text-align: center; color: var(--soft); font-size: 15px; padding: 30px; line-height: 1.5; }
 
-  footer { padding: 8px 10px calc(env(safe-area-inset-bottom) + 10px); display: flex; gap: 8px; align-items: flex-end;
+  footer { padding: 8px 10px calc(env(safe-area-inset-bottom) / 2 + 5px); display: flex; gap: 8px; align-items: flex-end;
     border-top: 1px solid var(--line); background: var(--bg); }
   textarea { flex: 1; resize: none; max-height: 120px; min-height: 44px; padding: 11px 15px; border-radius: 22px;
     border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; font-size: 16px; }
@@ -67,7 +67,7 @@
   #heartBtn { background: var(--panel); color: var(--love); }
   #mainBtn { background: var(--love); color: #fff; transition: transform .14s; }
   #mainBtn.rec { transform: scale(1.25); background: #ff3b5c; box-shadow: 0 0 0 8px rgba(255,95,120,.25); }
-  .recbar { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 72px); display: none;
+  .recbar { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) / 2 + 67px); display: none;
     justify-content: center; }
   .recbar span { background: var(--panel); border-radius: 18px; padding: 8px 16px; font-size: 14px; }
   .recbar.on { display: flex; }
@@ -80,7 +80,7 @@
   dialog h2 { margin: 0 0 10px; font-size: 20px; font-weight: 900; }
   dialog label { display: block; margin: 12px 0 4px; color: var(--soft); font-size: 13px; }
   dialog input { width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--line);
-    background: var(--bg); color: var(--ink); font: inherit; }
+    background: var(--bg); color: var(--ink); font: inherit; font-size: 16px; }
   dialog code { background: var(--bg); padding: 2px 6px; border-radius: 6px; font-size: 13px; word-break: break-all; }
   .btn { display: block; width: 100%; margin-top: 14px; padding: 13px; border: 0; border-radius: 14px; font: inherit;
     font-weight: 800; background: var(--love); color: #fff; text-align: center; text-decoration: none; }
@@ -93,7 +93,7 @@
 </head>
 <body>
 <header>
-  <div class="face" id="face"><div class="eye"></div><div class="eye"></div></div>
+  <svg class="face" id="face" viewBox="0 0 58 40" aria-hidden="true"><rect width="58" height="40" rx="14" fill="#000"/><g class="eye" style="transform-origin:16px 20px"><circle cx="16" cy="20" r="11.2" fill="#000"/><circle cx="16" cy="20" r="9" fill="#fff4e4"/><circle cx="16" cy="20" r="5.6" fill="#4691eb"/><circle cx="16" cy="20" r="3.1" fill="#0a0e1c"/><circle cx="13.9" cy="17.9" r="1.4" fill="#fff"/><path class="hrt" d="M16 27.5 C5 20 8 11.5 16 16 C24 11.5 27 20 16 27.5Z" fill="#ff5f78"/></g><g class="eye" style="transform-origin:42px 20px"><circle cx="42" cy="20" r="11.2" fill="#000"/><circle cx="42" cy="20" r="9" fill="#fff4e4"/><circle cx="42" cy="20" r="5.6" fill="#4691eb"/><circle cx="42" cy="20" r="3.1" fill="#0a0e1c"/><circle cx="39.9" cy="17.9" r="1.4" fill="#fff"/><path class="hrt" d="M42 27.5 C31 20 34 11.5 42 16 C50 11.5 53 20 42 27.5Z" fill="#ff5f78"/></g></svg>
   <div><h1>Bubo</h1><div class="sub" id="sub">…</div></div>
   <button class="gear" id="gear" aria-label="Settings">⚙︎</button>
 </header>
@@ -294,20 +294,21 @@ async function startRec() {
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
   catch { return toast("Allow the microphone to send voice notes"); }
   recChunks = []; cancelRec = false;
-  rec = new MediaRecorder(stream);
-  rec.ondataavailable = (e) => e.data.size && recChunks.push(e.data);
-  rec.onstop = async () => {
+  const recorder = new MediaRecorder(stream);
+  rec = recorder;
+  recorder.ondataavailable = (e) => e.data.size && recChunks.push(e.data);
+  recorder.onstop = async () => {
     stream.getTracks().forEach((t) => t.stop());
     const ms = Date.now() - recStart;
     if (cancelRec || ms < 600) { if (!cancelRec) toast("Hold the button while you talk"); return; }
     try {
-      const wav = await toWav(new Blob(recChunks, { type: rec.mimeType }));
+      const wav = await toWav(new Blob(recChunks, { type: recorder.mimeType || "audio/mp4" }));
       toast("Sending…");
       await publish(new Blob([wav]), { filename: "voice.wav", tags: "bubo-voice", message: `voice note (${dur(ms / 1000)})` });
       toast("Voice note sent ♥");
-    } catch (e) { toast("Couldn't send the voice note"); console.error(e); }
+    } catch (e) { toast(`Couldn't send the voice note (${e && e.message ? e.message : e})`); console.error(e); }
   };
-  rec.start(250);
+  recorder.start(250);
   recStart = Date.now();
   $("mainBtn").classList.add("rec");
   $("recbar").classList.add("on");
@@ -329,23 +330,31 @@ function stopRec(cancel) {
 }
 
 async function toWav(blob) {
-  const ctx = new (window.AudioContext || window.webkitAudioContext)();
-  const src = await ctx.decodeAudioData(await blob.arrayBuffer());
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC();
+  const data = await blob.arrayBuffer();
+  const src = await new Promise((ok, no) => ctx.decodeAudioData(data, ok, no));
   ctx.close();
-  const off = new OfflineAudioContext(1, Math.ceil(src.duration * RATE), RATE);
-  const node = off.createBufferSource();
-  node.buffer = src; node.connect(off.destination); node.start();
-  const pcm = (await off.startRendering()).getChannelData(0);
+  const chans = [];
+  for (let c = 0; c < src.numberOfChannels; c++) chans.push(src.getChannelData(c));
+  const step = src.sampleRate / RATE, n = Math.floor(src.length / step);
+  const pcm = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const p = i * step, k = Math.floor(p), f = p - k;
+    let v = 0;
+    for (const ch of chans) v += ch[k] * (1 - f) + (ch[Math.min(k + 1, ch.length - 1)] || 0) * f;
+    pcm[i] = v / chans.length;
+  }
   let peak = 0.01;
   for (const v of pcm) peak = Math.max(peak, Math.abs(v));
   const g = Math.min(6, 0.8 / peak);
-  const buf = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(buf);
+  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
   const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  str(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); str(8, "WAVEfmt ");
+  str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVEfmt ");
   v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, RATE, true);
   v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-  str(36, "data"); v.setUint32(40, pcm.length * 2, true);
-  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i] * g)) * 32767, true);
+  str(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i] * g)) * 32767, true);
   return buf;
 }
 
@@ -395,6 +404,9 @@ document.addEventListener("visibilitychange", () => {
   timer = setInterval(poll, document.hidden ? 30000 : 4000);
   if (!document.hidden) poll();
 });
+for (const ev of ["gesturestart", "gesturechange"]) document.addEventListener(ev, (e) => e.preventDefault());
+let lastTouchEnd = 0;
+document.addEventListener("touchend", (e) => { const t = Date.now(); if (t - lastTouchEnd < 300 && !e.target.closest("button")) e.preventDefault(); lastTouchEnd = t; }, { passive: false });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>
