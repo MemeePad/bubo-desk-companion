@@ -95,9 +95,11 @@ All gestures come from one touch pad and are distinguished by duration.
 | Any page | Next page | Start pomodoro | Record a voice note | Hearts | Sleep |
 | Pomodoro | Pause or resume | Stop | | Hearts | Sleep |
 | Spotify | Pause or play | Next song | Previous song | Hearts | Close Spotify |
-| Note | Dismiss | Record a reply | Replay | Hearts, sends a heart to the phone | Sleep |
+| Note | Dismiss | Record a reply | Replay | Hearts | Sleep |
 | Recording | Send | Send | Send | | Discard |
 | Night mode | Cycle light and screen | | | | Wake up |
+
+Every caress also sends a heart to the phone, at most one every 20 seconds. A heart sent from the phone fills Bubo's screen with hearts rising from the bottom.
 
 On hover, the eyes widen and look up and the LED ring brightens slightly.
 
@@ -250,6 +252,7 @@ Touch is calibrated at boot, so the head should not be touched while Bubo starts
 | `rot 0-3` | Display rotation, default 2 |
 | `face neutral\|happy\|sleep\|listen\|love\|curious\|focus` | Show an expression |
 | `tap [1\|2\|3]`, `caress`, `hold`, `love` | Simulate a gesture |
+| `rain` | Show the heart animation for a heart from the phone |
 | `pomo`, `pomo start\|stop\|pause` | Pomodoro control |
 | `pomo <focus> <break>` | Timer lengths in minutes |
 | `pomo fast` | 1 minute focus and 30 second break for testing |
@@ -291,7 +294,7 @@ The topics can be read by anyone who knows the key, so the key should be kept pr
    chat app https://<user>.github.io/<repo>
    ```
 3. Run `chat` and open the printed pairing link on the phone. The app asks for the sender name shown on Bubo and the name of the recipient. Add it to the home screen afterwards.
-4. Install the ntfy app and subscribe to `bubo-<key>-out` on `ntfy.sh` to receive notifications. The settings menu in the app shows the topic and a shortcut to ntfy.
+4. Install the ntfy app and subscribe to `bubo-<key>-out` on `ntfy.sh` to receive notifications. The settings menu in the app shows the topic and a shortcut to ntfy. Tapping a notification opens the Bubo app, as long as the app address is set with `chat app`.
 
 ## Spotify
 
