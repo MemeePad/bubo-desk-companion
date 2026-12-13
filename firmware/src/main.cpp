@@ -33,7 +33,7 @@ constexpr uint32_t BL_PWM_FREQ = 20000;
 constexpr uint8_t BL_BITS = 10;
 constexpr uint32_t TAP_MAX_MS = 400, HOLD_MS = 2000, MULTI_TAP_GAP_MS = 450;
 constexpr uint32_t STUCK_TOUCH_MS = 8000;
-constexpr uint32_t NIGHT_RESLEEP_MS = 5 * 60 * 1000UL;
+constexpr uint32_t NIGHT_RESLEEP_MS = 15 * 60 * 1000UL;
 constexpr uint32_t SPOTIFY_IDLE_CLOSE_MS = 60 * 1000UL;
 constexpr uint32_t CURIOUS_SOUND_GAP_MS = 6000;
 constexpr float NEAR_ENTER_PCT = 1.2f, NEAR_EXIT_PCT = 0.6f;
@@ -97,7 +97,7 @@ static uint32_t tapDecideAt = 0;
 
 static String lineBuf;
 
-static float gainNow(bool alarm = false) { return daytime::soundGain(daytime::daySec(), alarm); }
+static float gainNow(bool = false) { return asleep ? 0 : daytime::soundGain(daytime::daySec()); }
 static void say(Sound s, bool alarm = false) { audio::play(s, gainNow(alarm)); }
 
 static uint32_t touchEnterLvl() { return touchBase * (1.0f + touchEnterPct / 100.0f); }
@@ -174,14 +174,14 @@ static void updatePomodoro(uint32_t now) {
   }
 }
 
-static void sleepNow() {
+static void sleepNow(bool sound = true) {
   if (asleep) return;
+  if (sound) say(Sound::Sleep);
   asleep = true;
   fadeNext = true;
   pomoEnd(false);
   pages::bigEyes.set(Face::Sleep);
   blTau = style::SLOW;
-  say(Sound::Sleep);
   Serial.printf("sleep (night level %d)\n", nightLvl);
 }
 
@@ -206,10 +206,16 @@ static void cycleNight() {
 static void updateNight(uint32_t now) {
   const int ds = daytime::daySec();
   const bool st = daytime::sleepTime(ds);
-  if (st && !wasSleepTime) sleepNow();
+  if (st && !wasSleepTime) sleepNow(false);
   if (!st && wasSleepTime) wakeNow(true);
   wasSleepTime = st;
-  if (!asleep && st && now - lastInteraction > NIGHT_RESLEEP_MS) sleepNow();
+  static uint32_t keepUp = 0;
+  if (!asleep && st) {
+    const bool beforeMidnight = ds >= 12 * 3600;
+    if (beforeMidnight || pomo != Pomo::Off || chat::recording()) keepUp = now;
+    const uint32_t from = (int32_t)(keepUp - lastInteraction) > 0 ? keepUp : lastInteraction;
+    if (now - from > NIGHT_RESLEEP_MS) sleepNow(false);
+  }
 }
 
 static void onGesture(Gesture g);
@@ -437,7 +443,7 @@ static void love() {
 
 static void onGesture(Gesture g) {
   const uint32_t now = millis();
-  lastInteraction = now;
+  if (g != Gesture::Hover && g != Gesture::Leave) lastInteraction = now;
   if (asleep) {
     if (g == Gesture::Tap1 || g == Gesture::Tap2 || g == Gesture::Tap3) cycleNight();
     else if (g == Gesture::Hold) wakeNow(false);
@@ -773,7 +779,7 @@ static bool parseRGB(const String &args, int &r, int &g, int &b) {
 static void printStatus() {
   Serial.printf("chip %s rev%d, %d MHz, psram free %lu KB, heap free %lu KB\n", ESP.getChipModel(),
                 ESP.getChipRevision(), ESP.getCpuFreqMHz(), ESP.getFreePsram() >> 10, ESP.getFreeHeap() >> 10);
-  Serial.printf("codec %s, i2s %s, vol %d\n", codecOk ? "OK" : "FAIL", i2sOk ? "OK" : "FAIL", volumePct);
+  Serial.printf("codec %s, i2s %s, vol %d, sound now %.0f%%\n", codecOk ? "OK" : "FAIL", i2sOk ? "OK" : "FAIL", volumePct, gainNow() * 100);
   Serial.printf("page %s (loop %s), %s, night level %d, backlight %d%% (now %.1f)\n", shown ? shown->name() : "-",
                 loopPages[loopIdx]->name(), asleep ? "ASLEEP" : "awake", nightLvl, userBl, blShown);
   Serial.printf("face %s, rotation %d\n", eyes::name(pages::bigEyes.shown()), lcd.getRotation());
@@ -936,6 +942,8 @@ static void handleCommand(String line) {
     es8311::setVolume(volumePct);
     prefs.putUChar("vol", volumePct);
     Serial.printf("volume %d\n", volumePct);
+  } else if (cmd == "sfx") {
+    audio::play((Sound)constrain(args.toInt(), 0, (int)Sound::Skip), 1);
   } else if (cmd == "tone") {
     int hz = 440, ms = 500;
     sscanf(args.c_str(), "%d %d", &hz, &ms);

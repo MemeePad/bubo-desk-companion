@@ -83,11 +83,10 @@ style::RGB accent(int ds) {
 float screenLevel(int ds) { return ds < 0 ? 1 : curve(SCREEN, 7, ds / 3600.0f); }
 float ringLevel(int ds) { return ds < 0 ? 1 : curve(RING, 7, ds / 3600.0f); }
 bool sleepTime(int ds) { return ds >= 0 && (ds < SLEEP_TO_H * 3600 || ds >= SLEEP_FROM_H * 3600); }
-bool quiet(int ds) { return sleepTime(ds); }
-float soundGain(int ds, bool alarm) {
+float soundGain(int ds) {
   if (ds < 0) return 1;
-  if (quiet(ds)) return alarm ? 0.4f : 0;
-  float h = ds / 3600.0f;
+  const float h = ds / 3600.0f;
+  if (h < SLEEP_TO_H) return 0.6f;
   return h < 21 ? 1 : curve(SOUND, 4, h);
 }
 
