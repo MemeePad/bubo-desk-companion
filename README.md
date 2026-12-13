@@ -9,7 +9,8 @@ Bubo is controlled through a capacitive touch pad inside the head, which recogni
 Bubo is still in active development, and more features are on the way.
 
 <p>
-  <img src="images/bubo.png" alt="Bubo render with the glowing base" width="300">
+  <img src="images/bubo.png" alt="Bubo render with the glowing base" height="420">
+  <img src="images/exploded_parts.png" alt="Exploded view with the board, speaker and LED ring" height="420">
 </p>
 
 <p>
@@ -43,17 +44,6 @@ Weather data comes from [Open-Meteo](https://open-meteo.com/) and needs no API k
 Every hour has its own palette of four colours, one per digit of the time. Within the hour the colours blend slowly into the next hour's palette, so the change is never visible. The small time shown on the other pages uses the same colours, and the LED ring and pomodoro timer take the average colour of the current palette, so the whole robot shifts colour through the day.
 
 The large digits for the time, date and temperature are never perfectly straight either. Neighbouring digits lean in opposite directions by up to 8°, and the angle slowly sways from side to side over a few hours, with every digit following its own rhythm. The motion is far too slow to notice while watching, but the clock looks a little different every time.
-
-| Hours | Palette |
-|---|---|
-| 00:00 to 04:00 | Night indigo and purple |
-| 05:00 to 06:00 | Dawn violet and pink |
-| 07:00 to 09:00 | Morning peach, orange and yellow |
-| 10:00 to 12:00 | Midday blue, mint and green |
-| 13:00 to 15:00 | Aqua and teal, turning green and yellow |
-| 16:00 to 17:00 | Golden yellow and orange |
-| 18:00 to 19:00 | Sunset orange, red and magenta |
-| 20:00 to 23:00 | Violet evening, fading back to indigo |
 
 <p>
   <img src="images/palettes.png" alt="The 24 hourly clock palettes" width="520">
@@ -148,7 +138,7 @@ Sounds are short notes from a C major pentatonic scale, rising for positive even
 
 ## Printing
 
-The models are available on MakerWorld (link coming soon). All parts were printed on a Bambu Lab A1 with a 0.4 mm nozzle.
+The models are available on MakerWorld (link coming soon). All parts were printed on a Bambu Lab A1 with a 0.4 mm Hardened Steel nozzle.
 
 | Part | Material | Orientation | Supports |
 |---|---|---|---|
@@ -189,10 +179,6 @@ The remaining pin assignments are listed in [`firmware/src/pins.h`](firmware/src
   <img src="images/diagram.png" alt="See-through exploded diagram with every part labelled" width="760">
 </p>
 
-<p>
-  <img src="images/exploded_parts.png" alt="Exploded view with the board, speaker and LED ring" width="380">
-</p>
-
 1. Apply the copper tape inside the top of the hood and connect it to GPIO14. Overlapping strips are fine, since only the covered area matters.
 2. Glue the magnet stacks into the three pockets in the dome.
 3. Fix the board to the four posts in the hood with the M2.5 screws, display facing the window and USB-C pointing down.
@@ -210,6 +196,8 @@ The dome holds three magnet stacks under a thin skin, so hats can be attached an
 ## Firmware
 
 The firmware in [`firmware`](firmware) is built with [PlatformIO](https://platformio.org/) on Arduino-ESP32 3.3 (pioarduino platform, pinned in `platformio.ini`) and uses LovyanGFX, Adafruit NeoPixel and ArduinoJson.
+
+Rendering runs at 30 fps and audio runs on a separate task, so sounds never interrupt the animation. All transitions are eased, with expressions morphing, pages sliding sideways and overlays rising from the bottom.
 
 ### Build and upload
 
@@ -331,31 +319,6 @@ Bubo follows the playback of one Spotify account. Spotify apps in development mo
 5. Enter the Client ID, select Connect Spotify and log in.
 
 The token is stored only on the device and can be removed with `spotify forget`.
-
-## Project structure
-
-```
-docs/                 phone app (GitHub Pages)
-firmware/
-  platformio.ini
-  assets/fonts/       Nunito font and licence
-  tools/              serial and helper scripts
-  src/
-    main.cpp          setup, loop, touch, gestures, night mode, LED ring, serial commands
-    pages.cpp         page rendering
-    eyes.cpp          eye and expression drawing at any scale
-    daytime.cpp       hourly palettes and day curves for light and sound
-    chat.cpp          notes, voice notes and recording over ntfy.sh
-    spotify.cpp       Spotify Web API and now playing page
-    weather.cpp       Open-Meteo client
-    web.cpp           local web page for the Spotify login
-    audio.cpp         sound playback task
-    es8311.cpp        audio codec driver
-    type.cpp          text rendering with the Nunito glyphs
-images/               renders and screenshots
-```
-
-Rendering runs at 30 fps and audio runs on a separate task, so sounds never interrupt the animation. All transitions are eased, with expressions morphing, pages sliding sideways and overlays rising from the bottom.
 
 ## Credits
 
