@@ -145,6 +145,7 @@ bool publishText(const OutMsg &m) {
   HTTPClient http;
   if (!http.begin(tls, "https://ntfy.sh/" + topicOut())) return false;
   http.addHeader("Title", "Bubo");
+  if (app.length()) http.addHeader("Click", app + "/");
   if (m.tags.length()) http.addHeader("Tags", m.tags);
   http.addHeader("Priority", String(m.prio));
   const int code = http.POST(m.body);
@@ -161,6 +162,7 @@ bool uploadVoice() {
   char msg[48];
   snprintf(msg, sizeof msg, "voice note (%lu:%02lu)", secs / 60, secs % 60);
   http.addHeader("Title", "Bubo");
+  if (app.length()) http.addHeader("Click", app + "/");
   http.addHeader("Message", msg);
   http.addHeader("Filename", "bubo-voice.wav");
   http.addHeader("Tags", "studio_microphone,bubo-voice");
@@ -667,7 +669,12 @@ void replay() {
   if (pcm) audio::playVoice(pcm, n, voiceGain);
 }
 
-void sendHeart() { queueOut("sent you a heart", "heart", 3); }
+void sendHeart() {
+  static uint32_t last = 0;
+  if (last && millis() - last < 20000) return;
+  last = millis();
+  queueOut("sent you a heart", "heart", 3);
+}
 ui::Page &notePage() { return noteP; }
 
 void startRecording() {

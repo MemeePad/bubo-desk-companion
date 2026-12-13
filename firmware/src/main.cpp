@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include "lgfx_bubo.h"
 #include <ESP_I2S.h>
+#include <esp_random.h>
 #include <Wire.h>
 #include <WiFi.h>
 #include <Adafruit_NeoPixel.h>
@@ -295,6 +296,35 @@ static void updateTransition(uint32_t now) {
   }
 }
 
+constexpr uint32_t RAIN_MS = 1000;
+constexpr int RAIN_N = 26;
+struct RainHeart { float x, size, delay, sway, phase; uint16_t col; };
+static RainHeart rainH[RAIN_N];
+static uint32_t rainStart = 0;
+static bool raining = false;
+
+static void startHeartRain(uint32_t now) {
+  const uint16_t cols[3] = {style::LOVE, style::LOVE_LIGHT, style::LOVE_DEEP};
+  for (int i = 0; i < RAIN_N; i++) {
+    rainH[i] = {(float)(esp_random() % W), 7.0f + esp_random() % 10, (esp_random() % 300) / 1000.0f,
+                4.0f + esp_random() % 8, (esp_random() % 628) / 100.0f, cols[i % 3]};
+  }
+  rainStart = now;
+  raining = true;
+}
+
+static void drawHeartRain(uint32_t now) {
+  const float t = (float)(now - rainStart) / RAIN_MS;
+  for (const RainHeart &h : rainH) {
+    const float k = (t - h.delay) / (1 - h.delay);
+    if (k <= 0 || k >= 1) continue;
+    const float y = H + h.size * 2 - style::ease(k) * (H + h.size * 4);
+    const float x = h.x + h.sway * sinf(k * 6.0f + h.phase);
+    const float grow = style::clamp01(k * 5) * (1 - style::clamp01((k - 0.8f) * 5));
+    if (grow > 0.05f) style::heart(frame, x, y, h.size * grow, h.col);
+  }
+}
+
 static void updatePages(uint32_t now) {
   if (tr != Tr::None) { updateTransition(now); return; }
   ui::Page *want = desiredPage();
@@ -311,6 +341,16 @@ static void updatePages(uint32_t now) {
     }
     fadeNext = false;
     startTransition(want, kind);
+    return;
+  }
+  if (raining) {
+    static uint32_t lastRain = 0;
+    if (now - lastRain < style::FRAME_MS) return;
+    lastRain = now;
+    shown->renderFull(frame, now);
+    if (now - rainStart >= RAIN_MS) raining = false;
+    else drawHeartRain(now);
+    frame.pushSprite(&lcd, 0, 0);
     return;
   }
   ui::Rect dirty;
@@ -347,7 +387,7 @@ static void onGesture(Gesture g) {
   }
   if (g == Gesture::Caress) {
     love();
-    if (shown == &chat::notePage()) chat::sendHeart();
+    chat::sendHeart();
     return;
   }
 
@@ -542,18 +582,22 @@ static void updateRing(uint32_t now) {
   ring.show();
 }
 
-static void updateSpotify(uint32_t now) {
-  if (!spotify::configured()) { spotifyOpen = false; return; }
+static void updateChat() {
   chat::setVoiceGain(gainNow(true));
   if (chat::takeArrived() && !asleep) {
     say(Sound::Love);
     react(style::LOVE_RGB, 1600);
   }
   if (chat::takeHeart() && !asleep) {
-    if (shown) shown->love(millis());
+    Serial.println("chat: heart from the phone");
+    startHeartRain(millis());
     react(style::LOVE_RGB, 1200);
     say(Sound::Chirp);
   }
+}
+
+static void updateSpotify(uint32_t now) {
+  if (!spotify::configured()) { spotifyOpen = false; return; }
   if (spotify::takeStarted() && !asleep) {
     spotifyOpen = true;
     spotifyIdleSince = 0;
@@ -707,6 +751,7 @@ static void handleCommand(String line) {
       if (args == eyes::name(c)) f = c;
     pages::bigEyes.set(f);
   } else if (cmd == "love") love();
+  else if (cmd == "rain") startHeartRain(millis());
   else if (cmd == "chat") {
     if (args == "new") chat::newKey();
     else if (args.startsWith("from ")) chat::setFrom(args.substring(5));
@@ -956,6 +1001,7 @@ void loop() {
   }
   updatePomodoro(now);
   updateNight(now);
+  updateChat();
   updateSpotify(now);
   updatePages(now);
   updateBacklight(now);
