@@ -35,6 +35,7 @@ class Animator {
   uint32_t blinkStart_ = 0, nextBlink_ = 1500, nextGlance_ = 0, glanceStart_ = 0;
   float gx0_ = 0, gy0_ = 0, gx1_ = 0, gy1_ = 0;
   float lastOpen_ = 1;
+  uint32_t lastTick_ = 0;
 };
 
 }

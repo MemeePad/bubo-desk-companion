@@ -35,7 +35,7 @@ class Page {
 class Hearts {
  public:
   void start(float x, float y, uint32_t now);
-  bool active(uint32_t now) const { return on_ && now - start_ < DURATION; }
+  bool active(uint32_t now) const { return on_ && (int32_t)(now - start_) < (int32_t)DURATION; }
   bool justEnded(uint32_t now);
   Rect region() const { return region_; }
   void draw(LGFX_Sprite &f, uint32_t now) const;

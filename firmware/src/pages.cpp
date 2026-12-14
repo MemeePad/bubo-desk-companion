@@ -218,7 +218,8 @@ class WeatherPage : public ui::Page {
     weather::eyeSpot(data.code, data.day, W / 2, ICON_CY, ICON_SIZE, ex, ey, er, edx);
     eyeX = ex;
     eyeY = ey;
-    iconEyes.set(!data.day && data.code <= 1 ? eyes::Face::Sleep : eyes::Face::Neutral);
+    const eyes::Face rest = !data.day && data.code <= 1 ? eyes::Face::Sleep : eyes::Face::Neutral;
+    if (iconEyes.base() != rest) iconEyes.set(rest);
     iconEyes.tick(now);
     iconEyes.draw(f, ex, ey, er, edx, now);
   }

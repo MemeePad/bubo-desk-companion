@@ -45,7 +45,7 @@ void Animator::set(Face f, uint32_t holdMs) {
 }
 
 Face Animator::wanted(uint32_t now) const {
-  if (tempUntil_ && now < tempUntil_) return temp_;
+  if (tempUntil_ && (int32_t)(now - tempUntil_) < 0) return temp_;
   if (hover_ && (base_ == Face::Neutral || base_ == Face::Listen)) return Face::Curious;
   return base_;
 }
@@ -69,9 +69,16 @@ Pose Animator::pose(Face f, int side) const {
 bool Animator::tick(uint32_t now) {
   bool changed = dirty_;
   dirty_ = false;
-  if (tempUntil_ && now >= tempUntil_) tempUntil_ = 0;
+  if (tempUntil_ && (int32_t)(now - tempUntil_) >= 0) tempUntil_ = 0;
 
   const Face w = wanted(now);
+  const bool stale = now - lastTick_ > 500;
+  lastTick_ = now;
+  if (stale && w != to_) {
+    from_ = to_ = w;
+    animating_ = false;
+    changed = true;
+  }
   if (w != to_) {
     const float t = animating_ ? (float)(now - animStart_) / style::NORMAL : 1;
     for (int k = 0; k < 2; k++) {

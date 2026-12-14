@@ -26,13 +26,13 @@ void Hearts::start(float x, float y, uint32_t now) {
 }
 
 bool Hearts::justEnded(uint32_t now) {
-  if (on_ && now - start_ >= DURATION) { on_ = false; return true; }
+  if (on_ && (int32_t)(now - start_) >= (int32_t)DURATION) { on_ = false; return true; }
   return false;
 }
 
 void Hearts::draw(LGFX_Sprite &f, uint32_t now) const {
   if (!on_) return;
-  const float el = now - start_;
+  const float el = (float)(int32_t)(now - start_);
   for (const auto &h : fl_) {
     const float p = (el - h.delay) / h.dur;
     if (p <= 0 || p >= 1) continue;
