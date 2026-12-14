@@ -1,6 +1,6 @@
 # Bubo
 
-[![ESP32-S3](https://img.shields.io/badge/ESP32--S3-Arduino-E7352C)](https://github.com/espressif/arduino-esp32) [![PlatformIO](https://img.shields.io/badge/Built_with-PlatformIO-F5822A)](https://platformio.org/) ![3D printed](https://img.shields.io/badge/3D_printed-PLA-2E7D32) [![GitHub Pages](https://img.shields.io/badge/Phone_app-GitHub_Pages-222222)](docs) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
+[![ESP32-S3](https://img.shields.io/badge/ESP32--S3-Arduino-E7352C)](https://github.com/espressif/arduino-esp32) [![PlatformIO](https://img.shields.io/badge/Built_with-PlatformIO-F5822A)](https://platformio.org/) [![MakerWorld](https://img.shields.io/badge/Models-MakerWorld-00AE42)](https://makerworld.com/en/models/3817564-bubo-desk-companion-robot) [![GitHub Pages](https://img.shields.io/badge/Phone_app-GitHub_Pages-222222)](docs) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 Bubo is a desk companion robot built around an ESP32-S3 with a 2.8" display. It shows animated eyes, the time, the weather and a calendar, runs a pomodoro timer, displays the song playing on Spotify, and receives text and voice notes sent from a companion phone app.
 
@@ -21,7 +21,7 @@ Bubo is still in active development, and more features are on the way.
   <img src="images/screens/page_simple.png" alt="Simple" width="160">
 </p>
 
-Photos of the finished robot will be added to `images/photos/`. The 3D models will be published on MakerWorld (link coming soon).
+Photos of the finished robot will be added to `images/photos/`. The 3D models are available on [MakerWorld](https://makerworld.com/en/models/3817564-bubo-desk-companion-robot).
 
 ## Features
 
@@ -138,7 +138,7 @@ Sounds are short notes from a C major pentatonic scale, rising for positive even
 
 ## Printing
 
-The models are available on MakerWorld (link coming soon). All parts were printed on a Bambu Lab A1 with a 0.4 mm Hardened Steel nozzle.
+The models are available on [MakerWorld](https://makerworld.com/en/models/3817564-bubo-desk-companion-robot). All parts were printed on a Bambu Lab A1 with a 0.4 mm Hardened Steel nozzle.
 
 | Part | Material | Orientation | Supports |
 |---|---|---|---|
@@ -191,7 +191,7 @@ The remaining pin assignments are listed in [`firmware/src/pins.h`](firmware/src
 
 ## Hats
 
-The dome holds three magnet stacks under a thin skin, so hats can be attached and swapped without tools. The hats are still being designed and will be added to the MakerWorld page when they are ready.
+The dome holds three magnet stacks under a thin skin, so hats can be attached and swapped without tools. The hats are still being designed and will be added to the [MakerWorld page](https://makerworld.com/en/models/3817564-bubo-desk-companion-robot) when they are ready.
 
 ## Firmware
 
