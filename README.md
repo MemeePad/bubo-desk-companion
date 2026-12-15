@@ -217,7 +217,7 @@ Open the serial console at 115200 baud.
 python -m platformio device monitor
 ```
 
-Connect to Wi-Fi. The credentials are stored on the device.
+Connect to Wi-Fi with the command below, or use the [Wi-Fi setup page](https://memeepad.github.io/bubo-desk-companion/wifi.html) with Bubo connected over USB. The credentials are stored on the device.
 
 ```
 wifi "Network name" password
