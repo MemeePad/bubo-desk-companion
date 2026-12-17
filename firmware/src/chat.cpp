@@ -7,13 +7,17 @@
 #include <esp_random.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <mbedtls/base64.h>
+#include <sys/time.h>
 
 #include "audio.h"
 #include "daytime.h"
 #include "eyes.h"
 #include "glyphs.h"
+#include "ota.h"
 #include "style.h"
 #include "type.h"
+#include "vault.h"
 
 namespace chat {
 namespace {
@@ -32,15 +36,18 @@ constexpr int LEVELS = 24;
 
 Preferences *prefs = nullptr;
 SemaphoreHandle_t lock = nullptr;
-String key, from, app, since;
+String from, app, since;
+vault::Link link_;
 volatile float voiceGain = 0.8f;
-WiFiClientSecure tls;
-
-String topicIn() { return "bubo-" + key + "-in"; }
-String topicOut() { return "bubo-" + key + "-out"; }
+WiFiClientSecure dbTls, tls;
+HTTPClient dbHttp;
+String idToken;
+uint32_t tokenUntil = 0, loginAfter = 0;
+volatile bool testWanted = false, relink = false;
+String newCode;
 
 struct Note {
-  String id, text;
+  String id, text, who;
   uint8_t *raw = nullptr;
   const int16_t *pcm = nullptr;
   size_t samples = 0;
@@ -73,6 +80,7 @@ volatile size_t recLen = 0;
 volatile uint32_t recStart = 0, recDoneAt = 0;
 volatile float levels[LEVELS];
 volatile int levelHead = 0;
+uint8_t *recRaw = nullptr;
 uint8_t *recBuf = nullptr;
 TaskHandle_t recTask = nullptr;
 
@@ -141,78 +149,198 @@ void recordTask(void *) {
   }
 }
 
-bool publishText(const OutMsg &m) {
+bool login() {
+  if (idToken.length() && (int32_t)(tokenUntil - millis()) > 0) return true;
+  if ((int32_t)(millis() - loginAfter) < 0) return false;
+  loginAfter = millis() + 20000;
   HTTPClient http;
-  if (!http.begin(tls, "https://ntfy.sh/" + topicOut())) return false;
+  if (!http.begin(tls, "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + link_.api)) return false;
+  http.addHeader("Content-Type", "application/json");
+  JsonDocument q;
+  q["email"] = link_.email;
+  q["password"] = link_.pass;
+  q["returnSecureToken"] = true;
+  String body;
+  serializeJson(q, body);
+  const int code = http.POST(body);
+  JsonDocument doc;
+  if (code == 200) deserializeJson(doc, http.getString());
+  http.end();
+  tls.stop();
+  idToken = doc["idToken"] | "";
+  tokenUntil = millis() + 50 * 60 * 1000UL;
+  if (!idToken.length()) Serial.printf("chat: login failed (%d)\n", code);
+  return idToken.length() > 0;
+}
+
+bool dbBegin(const String &path, const String &query) {
+  if (!login()) return false;
+  dbHttp.setReuse(true);
+  dbHttp.setTimeout(20000);
+  return dbHttp.begin(dbTls, link_.db + path + ".json?auth=" + idToken + query);
+}
+void dbResult(int code) {
+  if (code == 401 || code == 403) idToken = "";
+  if (code < 0) dbTls.stop();
+}
+bool dbPut(const String &path, uint8_t *body, size_t n) {
+  if (!dbBegin(path, "&print=silent")) return false;
+  dbHttp.addHeader("Content-Type", "application/json");
+  const int code = dbHttp.sendRequest("PUT", body, n);
+  dbHttp.end();
+  dbResult(code);
+  if (code != 200 && code != 204) Serial.printf("chat: send failed (%d)\n", code);
+  return code == 200 || code == 204;
+}
+
+String newId() {
+  static const char A[] = "abcdefghijkmnpqrstuvwxyz23456789";
+  static int64_t last = 0;
+  timeval tv;
+  gettimeofday(&tv, nullptr);
+  if (tv.tv_sec < 1700000000) return "";
+  last = max(last + 1, (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000);
+  char id[21];
+  snprintf(id, sizeof id, "%013lld-", (long long)last);
+  for (int i = 14; i < 20; i++) id[i] = A[esp_random() % (sizeof A - 1)];
+  id[20] = 0;
+  return id;
+}
+
+void ping() {
+  HTTPClient http;
+  if (!http.begin(tls, "https://ntfy.sh/" + vault::notifyTopic(link_))) return;
   http.addHeader("Title", "Bubo");
   if (app.length()) http.addHeader("Click", app + "/");
-  if (m.tags.length()) http.addHeader("Tags", m.tags);
-  http.addHeader("Priority", String(m.prio));
-  const int code = http.POST(m.body);
+  const int code = http.POST("Bubo has something for you");
   http.end();
-  if (code != 200) Serial.printf("chat: send failed (%d)\n", code);
-  return code == 200;
+  tls.stop();
+  if (code != 200) Serial.printf("chat: notification failed (%d)\n", code);
+}
+
+bool sendSealed(const String &id, JsonDocument &m) {
+  String plain;
+  serializeJson(m, plain);
+  const String b64 = vault::seal(link_, "out/" + id, plain);
+  if (!b64.length()) return false;
+  String body = "\"" + b64 + "\"";
+  return dbPut("/m/out/" + id, (uint8_t *)body.begin(), body.length());
+}
+
+bool publishText(const OutMsg &m) {
+  const String id = newId();
+  if (!id.length()) return false;
+  JsonDocument doc;
+  doc["k"] = m.tags;
+  if (m.body.length()) doc["x"] = m.body;
+  const bool ok = sendSealed(id, doc);
+  if (ok && m.prio >= 3) ping();
+  return ok;
 }
 
 bool uploadVoice() {
-  HTTPClient http;
-  if (!http.begin(tls, "https://ntfy.sh/" + topicOut())) return false;
-  http.setTimeout(20000);
-  const uint32_t secs = (recLen + RATE / 2) / RATE;
-  char msg[48];
-  snprintf(msg, sizeof msg, "voice note (%lu:%02lu)", secs / 60, secs % 60);
-  http.addHeader("Title", "Bubo");
-  if (app.length()) http.addHeader("Click", app + "/");
-  http.addHeader("Message", msg);
-  http.addHeader("Filename", "bubo-voice.wav");
-  http.addHeader("Tags", "studio_microphone,bubo-voice");
-  const int code = http.sendRequest("PUT", recBuf, 44 + recLen * 2);
-  http.end();
-  Serial.printf("chat: voice upload %u bytes -> %d\n", (unsigned)(44 + recLen * 2), code);
-  return code == 200;
+  const String id = newId();
+  if (!id.length()) return false;
+  const size_t n = 44 + recLen * 2, raw = vault::IV + n + vault::TAG, cap = (raw + 2) / 3 * 4 + 3;
+  uint8_t *body = (uint8_t *)ps_malloc(cap);
+  if (!body) return false;
+  vault::sealRaw(link_, "voice-out/" + id, recRaw, n);
+  size_t o = 0;
+  body[0] = '"';
+  bool ok = !mbedtls_base64_encode(body + 1, cap - 1, &o, recRaw, raw);
+  body[1 + o] = '"';
+  ok = ok && dbPut("/v/" + id, body, o + 2);
+  free(body);
+  if (ok) {
+    JsonDocument doc;
+    doc["k"] = "voice";
+    doc["s"] = (recLen + RATE / 2) / RATE;
+    doc["z"] = n;
+    ok = sendSealed(id, doc);
+  }
+  if (ok) ping();
+  Serial.printf("chat: voice %u bytes %s\n", (unsigned)n, ok ? "sent" : "FAILED");
+  return ok;
 }
 
-bool downloadWav(const String &url, Note &n) {
-  HTTPClient http;
-  if (!http.begin(tls, url)) return false;
-  http.setTimeout(15000);
-  const int code = http.GET();
-  const int len = http.getSize();
-  if (code != 200 || len <= 44 || (size_t)len > MAX_WAV) {
-    Serial.printf("chat: voice download %d (%d bytes)\n", code, len);
-    http.end();
-    return false;
+class B64Sink : public Stream {
+ public:
+  B64Sink(uint8_t *d, size_t c) : dst(d), cap(c) {}
+  uint8_t *dst;
+  size_t cap, len = 0;
+  size_t write(uint8_t ch) override {
+    int v;
+    if (ch >= 'A' && ch <= 'Z') v = ch - 'A';
+    else if (ch >= 'a' && ch <= 'z') v = ch - 'a' + 26;
+    else if (ch >= '0' && ch <= '9') v = ch - '0' + 52;
+    else if (ch == '+') v = 62;
+    else if (ch == '/') v = 63;
+    else return 1;
+    acc = acc << 6 | v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      if (len < cap) dst[len] = acc >> bits & 0xFF;
+      len++;
+    }
+    return 1;
   }
-  uint8_t *buf = (uint8_t *)ps_malloc(len);
-  if (!buf) { http.end(); return false; }
-  WiFiClient *s = http.getStreamPtr();
-  int got = 0;
-  uint32_t last = millis();
-  while (got < len && millis() - last < 8000) {
-    const int a = s->available();
-    if (a > 0) { got += s->readBytes(buf + got, min(a, len - got)); last = millis(); }
-    else vTaskDelay(2);
+  size_t write(const uint8_t *b, size_t n) override {
+    for (size_t i = 0; i < n; i++) write(b[i]);
+    return n;
   }
-  http.end();
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+
+ private:
+  uint32_t acc = 0;
+  int bits = 0;
+};
+
+bool readWav(uint8_t *raw, uint8_t *buf, size_t got, Note &n) {
   size_t p = 12;
   bool fmtOk = false;
-  while (p + 8 <= (size_t)got) {
+  while (p + 8 <= got) {
     const uint32_t sz = buf[p + 4] | buf[p + 5] << 8 | buf[p + 6] << 16 | buf[p + 7] << 24;
-    if (!memcmp(buf + p, "fmt ", 4))
+    if (!memcmp(buf + p, "fmt ", 4) && p + 24 <= got)
       fmtOk = (buf[p + 8] | buf[p + 9] << 8) == 1 && (buf[p + 10] | buf[p + 11] << 8) == 1 &&
               (buf[p + 22] | buf[p + 23] << 8) == 16;
     if (!memcmp(buf + p, "data", 4)) {
       if (!fmtOk) break;
       size_t off = p + 8;
-      if (off & 1) { memmove(buf + off - 1, buf + off, got - off); off--; }
-      n.raw = buf;
+      if ((uintptr_t)(buf + off) & 1) { memmove(buf + off - 1, buf + off, got - off); off--; got--; }
+      n.raw = raw;
       n.pcm = (const int16_t *)(buf + off);
       n.samples = min<size_t>(sz, got - off) / 2;
       return true;
     }
+    if (sz > got) break;
     p += 8 + sz + (sz & 1);
   }
   Serial.println("chat: voice note is not 16-bit mono WAV");
+  return false;
+}
+
+bool downloadVoice(const String &id, size_t n, Note &note) {
+  if (n <= 44 || n > MAX_WAV) return false;
+  const size_t raw = vault::IV + n + vault::TAG;
+  uint8_t *buf = (uint8_t *)ps_malloc(raw);
+  if (!buf) return false;
+  for (int attempt = 0; attempt < 3; attempt++) {
+    if (!dbBegin("/v/" + id, "")) { vTaskDelay(pdMS_TO_TICKS(1500)); continue; }
+    const int code = dbHttp.GET();
+    B64Sink sink(buf, raw);
+    if (code == 200) dbHttp.writeToStream(&sink);
+    dbHttp.end();
+    dbResult(code);
+    if (sink.len == raw && vault::openRaw(link_, "voice-in/" + id, buf, n)) {
+      if (readWav(buf, buf + vault::IV, n, note)) return true;
+      break;
+    }
+    Serial.printf("chat: voice download %d (%u of %u bytes)\n", code, (unsigned)sink.len, (unsigned)raw);
+    dbTls.stop();
+  }
   free(buf);
   return false;
 }
@@ -225,81 +353,119 @@ bool onlyHearts(const String &s) {
   return s.length() && !t.length();
 }
 
-void handleMessage(JsonObject m) {
-  const String id = m["id"] | "";
-  if (id.length()) since = id;
-  if (strcmp(m["event"] | "", "message")) return;
-  String text = m["message"] | "";
-  const String who = m["title"] | "";
-  if (who.length() && who != from) {
-    from = who;
-    prefs->putString("lkFrom", from);
-    noteVersion++;
-  }
-  bool heart = false, voiceTag = false;
-  for (JsonVariant t : m["tags"].as<JsonArray>()) {
-    const char *tag = t | "";
-    if (!strcmp(tag, "bubo-heart")) heart = true;
-    if (!strcmp(tag, "bubo-voice")) voiceTag = true;
-  }
-  if (heart || onlyHearts(text)) {
-    heartIn = true;
-    return;
-  }
-  Note n;
-  n.id = id;
-  const char *url = m["attachment"]["url"] | "";
-  if (*url) {
-    if (!downloadWav(url, n)) text = "(a voice note that didn't arrive)";
-    if (voiceTag) text = "";
-  }
-  n.text = text;
+void addNote(Note &n) {
   xSemaphoreTake(lock, portMAX_DELAY);
   if (noteCount == MAX_NOTES) {
     freeNote(notes[0]);
     for (int i = 1; i < MAX_NOTES; i++) notes[i - 1] = notes[i];
     notes[MAX_NOTES - 1] = Note();
     noteCount--;
+    noteVersion++;
   }
   notes[noteCount++] = n;
   if (noteCount == 1) noteVersion++;
   xSemaphoreGive(lock);
   arrived = true;
-  Serial.printf("chat: note %s (%u chars, %u samples)\n", id.c_str(), text.length(), (unsigned)n.samples);
 }
 
-void poll() {
-  HTTPClient http;
-  const String url = "https://ntfy.sh/" + topicIn() + "/json?poll=1&since=" + (since.length() ? since : "2m");
-  if (!http.begin(tls, url)) return;
-  http.setTimeout(8000);
-  const int code = http.GET();
-  if (code != 200) {
-    Serial.printf("chat: poll %d\n", code);
-    http.end();
+void handleMessage(const String &id, const char *b64) {
+  String plain;
+  JsonDocument m;
+  if (id.length() != 20 || !vault::open(link_, "in/" + id, b64, plain) || deserializeJson(m, plain)) {
+    Serial.println("chat: a message that wasn't locked with our key, ignored");
     return;
   }
-  const String body = http.getString();
-  http.end();
-  const String before = since;
-  int start = 0;
-  while (start < (int)body.length()) {
-    int end = body.indexOf('\n', start);
-    if (end < 0) end = body.length();
-    if (end > start) {
-      JsonDocument doc;
-      if (!deserializeJson(doc, body.substring(start, end))) handleMessage(doc.as<JsonObject>());
-    }
-    start = end + 1;
+  const String kind = m["k"] | "";
+  Note n;
+  n.id = id;
+  n.text = m["x"] | "";
+  n.who = m["n"] | "";
+  if (n.who.length() && n.who != from) {
+    xSemaphoreTake(lock, portMAX_DELAY);
+    from = n.who;
+    noteVersion++;
+    xSemaphoreGive(lock);
+    prefs->putString("lkFrom", from);
   }
-  if (since != before) prefs->putString("lkSince", since);
+  if (kind == "heart" || (kind == "text" && onlyHearts(n.text))) {
+    heartIn = true;
+    return;
+  }
+  if (kind == "voice") {
+    if (!downloadVoice(id, m["z"] | 0, n)) n.text = "(a voice note that didn't arrive)";
+  } else if (kind != "text") return;
+  addNote(n);
+  Serial.printf("chat: note (%u chars, %u samples)\n", n.text.length(), (unsigned)n.samples);
+}
+
+int poll() {
+  const String from_ = since.length() ? since + "~" : String("0");
+  if (!dbBegin("/m/in", "&orderBy=%22%24key%22&limitToFirst=5&startAt=%22" + from_ + "%22")) return -1;
+  const int code = dbHttp.GET();
+  const String body = code == 200 ? dbHttp.getString() : String();
+  dbHttp.end();
+  dbResult(code);
+  if (code != 200) {
+    Serial.printf("chat: check failed (%d)\n", code);
+    return code;
+  }
+  JsonDocument doc;
+  if (deserializeJson(doc, body) || !doc.is<JsonObject>()) return code;
+  for (;;) {
+    String next;
+    for (JsonPair kv : doc.as<JsonObject>())
+      if (String(kv.key().c_str()) > since && (!next.length() || next > kv.key().c_str())) next = kv.key().c_str();
+    if (!next.length()) break;
+    handleMessage(next, doc[next] | "");
+    since = next;
+    prefs->putString("vtSince", since);
+  }
+  return code;
+}
+
+void selfTest() {
+  bool ok = vault::selfTest();
+  const int db = link_.ok ? poll() : 0;
+  Serial.printf("selftest: chat %s\n", !link_.ok ? "NOT PAIRED" : db == 200 ? "OK" : "FAIL");
+  dbTls.stop();
+  ota::check(app);
+  Serial.printf("selftest: done, free %u KB, lowest %u KB\n", (unsigned)(ESP.getFreeHeap() >> 10),
+                (unsigned)(ESP.getMinFreeHeap() >> 10));
+  (void)ok;
 }
 
 void task(void *) {
-  tls.setInsecure();
+  tls.useBuiltinCACertBundle();
+  dbTls.useBuiltinCACertBundle();
   uint32_t lastPoll = 0;
   for (;;) {
-    if (WiFi.status() == WL_CONNECTED && key.length()) {
+    const bool online = WiFi.status() == WL_CONNECTED;
+    ota::watch(online);
+    if (relink) {
+      relink = false;
+      dbTls.stop();
+      idToken = "";
+      loginAfter = millis();
+      since = "";
+      prefs->remove("vtSince");
+      if (newCode.length()) {
+        if (vault::pair(*prefs, newCode, link_)) Serial.println("chat: paired");
+        else Serial.println("chat: that code is not complete");
+      } else {
+        vault::forget(*prefs, link_);
+        Serial.println("chat: unpaired");
+      }
+      newCode = "";
+    }
+    if (testWanted) {
+      testWanted = false;
+      selfTest();
+    }
+    if (online && ota::due() && rec == Rec::Idle) {
+      dbTls.stop();
+      ota::run(app);
+    }
+    if (online && link_.ok) {
       if (rec == Rec::Sending) {
         const bool ok = uploadVoice();
         recDoneAt = millis();
@@ -310,11 +476,14 @@ void task(void *) {
       OutMsg m = have ? outbox[0] : OutMsg();
       xSemaphoreGive(lock);
       if (have) {
-        publishText(m);
-        xSemaphoreTake(lock, portMAX_DELAY);
-        for (int i = 1; i < outCount; i++) outbox[i - 1] = outbox[i];
-        outCount--;
-        xSemaphoreGive(lock);
+        static int tries = 0;
+        if (publishText(m) || ++tries >= 5) {
+          tries = 0;
+          xSemaphoreTake(lock, portMAX_DELAY);
+          for (int i = 1; i < outCount; i++) outbox[i - 1] = outbox[i];
+          outCount--;
+          xSemaphoreGive(lock);
+        } else vTaskDelay(pdMS_TO_TICKS(1500));
       }
       if (millis() - lastPoll >= POLL_MS && rec != Rec::Recording) {
         lastPoll = millis();
@@ -394,7 +563,7 @@ class NotePage : public ui::Page {
     const int16_t *pcm = n ? n->pcm : nullptr;
     const size_t samples = n ? n->samples : 0;
     xSemaphoreGive(lock);
-    if (first) queueOut("opened your note", "eyes", 2);
+    if (first) queueOut("", "seen", 2);
     if (first && pcm) audio::playVoice(pcm, samples, voiceGain);
   }
   void leave() override { audio::stopVoice(); }
@@ -466,6 +635,7 @@ class NotePage : public ui::Page {
     xSemaphoreTake(lock, portMAX_DELAY);
     shownVersion = noteVersion;
     const String text = noteCount ? sanitize(notes[0].text) : String();
+    const String who = noteCount && notes[0].who.length() ? sanitize(notes[0].who) : from;
     const int16_t *pcm = noteCount ? notes[0].pcm : nullptr;
     samples = noteCount ? notes[0].samples : 0;
     const int more = noteCount - 1;
@@ -483,7 +653,7 @@ class NotePage : public ui::Page {
 
     bg->fillScreen(TFT_BLACK);
     const style::RGB ww = style::WARM_WHITE_RGB;
-    type::draw(*bg, FONT_SMALL, ("from " + from).c_str(), W / 2, 136, style::LOVE_LIGHT_RGB, type::Align::Center, 0.9f);
+    type::draw(*bg, FONT_SMALL, type::fit(FONT_SMALL, "from " + who, 210).c_str(), W / 2, 136, style::LOVE_LIGHT_RGB, type::Align::Center, 0.9f);
 
     String lines[8];
     const float top = 150, bottom = samples ? 228 : 306;
@@ -570,7 +740,10 @@ class RecordPage : public ui::Page {
                        : rec == Rec::Sending  ? "sending…"
                        : rec == Rec::Sent     ? "sent"
                                               : "couldn't send";
-    type::draw(*bg, FONT_SMALL, ("to " + from).c_str(), W / 2, 200, style::LOVE_LIGHT_RGB, type::Align::Center, 0.9f);
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const String to = from;
+    xSemaphoreGive(lock);
+    type::draw(*bg, FONT_SMALL, ("to " + to).c_str(), W / 2, 200, style::LOVE_LIGHT_RGB, type::Align::Center, 0.9f);
     if (what) type::draw(*bg, FONT_TITLE, what, W / 2, 262, ww, type::Align::Center, 0.9f);
     if (rec == Rec::Sent) style::heart(*bg, W / 2 + type::width(FONT_TITLE, "sent") / 2 + 16, 254, 9, style::LOVE);
   }
@@ -609,31 +782,23 @@ class RecordPage : public ui::Page {
 NotePage noteP;
 RecordPage recordP;
 
-String randomKey() {
-  static const char A[] = "abcdefghijkmnpqrstuvwxyz23456789";
-  String k;
-  for (int i = 0; i < 16; i++) k += A[esp_random() % (sizeof A - 1)];
-  return k;
-}
-
 }
 
 void begin(Preferences &p, LGFX_Device &lcd) {
   prefs = &p;
   lock = xSemaphoreCreateMutex();
-  key = prefs->getString("lkKey", "");
-  if (!key.length()) {
-    key = randomKey();
-    prefs->putString("lkKey", key);
-  }
+  prefs->remove("lkKey");
+  prefs->remove("lkSince");
+  vault::load(*prefs, link_);
   from = prefs->getString("lkFrom", "Me");
   app = prefs->getString("lkApp", "");
-  since = prefs->getString("lkSince", "");
-  recBuf = (uint8_t *)ps_malloc(44 + REC_MAX * 2);
+  since = prefs->getString("vtSince", "");
+  recRaw = (uint8_t *)ps_malloc(vault::IV + 44 + REC_MAX * 2 + vault::TAG);
+  if (recRaw) recBuf = recRaw + vault::IV;
   noteP.begin(lcd);
   recordP.begin(lcd);
   xTaskCreatePinnedToCore(recordTask, "record", 4096, nullptr, 2, &recTask, 0);
-  xTaskCreatePinnedToCore(task, "link", 12288, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(task, "link", 16384, nullptr, 1, nullptr, 0);
 }
 
 bool takeArrived() {
@@ -673,7 +838,7 @@ void sendHeart() {
   static uint32_t last = 0;
   if (last && millis() - last < 20000) return;
   last = millis();
-  queueOut("sent you a heart", "heart", 3);
+  queueOut("", "heart", 3);
 }
 ui::Page &notePage() { return noteP; }
 
@@ -705,20 +870,15 @@ void setVoiceGain(float g) { voiceGain = g; }
 String appUrl() { return app; }
 
 void printStatus() {
-  Serial.printf("link key   %s\n", key.c_str());
-  Serial.printf("  phone -> Bubo   ntfy.sh/%s\n", topicIn().c_str());
-  Serial.printf("  Bubo -> phone   ntfy.sh/%s   (subscribe in the ntfy app)\n", topicOut().c_str());
-  Serial.printf("  from \"%s\"  notes waiting %d  last id %s\n", from.c_str(), noteCount, since.c_str());
-  if (app.length()) Serial.printf("  pair the app:   %s#k=%s\n", app.c_str(), key.c_str());
-  else Serial.println("  app url not set (chat app https://...)");
+  Serial.printf("chat: %s, from \"%s\", notes waiting %d\n", link_.ok ? "paired" : "not paired (pair bubo1....)",
+                from.c_str(), noteCount);
+  Serial.printf("app: %s\n", app.length() ? app.c_str() : "not set (chat app https://...)");
 }
-void newKey() {
-  key = randomKey();
-  since = "";
-  prefs->putString("lkKey", key);
-  prefs->remove("lkSince");
-  printStatus();
+void pair(const String &code) {
+  newCode = code;
+  relink = true;
 }
+void selfTestSoon() { testWanted = true; }
 void setFrom(const String &n) {
   from = n;
   prefs->putString("lkFrom", from);
@@ -730,9 +890,10 @@ void setAppUrl(const String &u) {
   prefs->putString("lkApp", app);
 }
 
-void fakeNote(const String &text, bool withVoice) {
+void fakeNote(const String &text, bool withVoice, const String &who) {
   Note n;
   n.id = "local";
+  n.who = who;
   n.text = text;
   if (withVoice) {
     const size_t N = RATE * 4;

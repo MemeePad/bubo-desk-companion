@@ -181,7 +181,7 @@ void doCommand(int c) {
 }
 
 void task(void *) {
-  tls.setInsecure();
+  tls.useBuiltinCACertBundle();
   uint32_t next = 0;
   for (;;) {
     if (demoOn) {
@@ -408,7 +408,7 @@ void begin(Preferences &p, LGFX_Device &lcd) {
 
 bool exchangeCode(const String &id, const String &code, const String &verifier, const String &redirect, String &err) {
   WiFiClientSecure t;
-  t.setInsecure();
+  t.useBuiltinCACertBundle();
   HTTPClient http;
   if (!http.begin(t, "https://accounts.spotify.com/api/token")) { err = "no connection"; return false; }
   http.addHeader("Content-Type", "application/x-www-form-urlencoded");

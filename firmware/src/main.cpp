@@ -17,6 +17,8 @@
 #include "pins.h"
 #include "spotify.h"
 #include "chat.h"
+#include "ota.h"
+#include "version.h"
 #include "web.h"
 #include "style.h"
 #include "type.h"
@@ -667,6 +669,11 @@ static void ringTask(void *) {
 }
 
 static void updateChat() {
+  ota::alive();
+  ota::setAllowed(asleep && wasSleepTime);
+  if (ota::staged() && asleep && wasSleepTime && tr == Tr::None) ota::restart(true);
+  String whatsNew;
+  if (!asleep && !chat::recording() && ota::takeNews(whatsNew)) chat::fakeNote("I learned something new! " + whatsNew, false, "Bubo");
   chat::setVoiceGain(gainNow(true));
   if (chat::takeArrived() && !asleep) {
     say(Sound::Love);
@@ -753,8 +760,11 @@ Bubo console
   spotify auth <clientId> <refreshToken>   (from tools/spotify_auth.py)
   spotify forget
   spotify demo [off]       preview the Spotify page with a fake song
-  chat                     link key, ntfy topics, app pairing link
-  chat new | from <name> | app <url>
+  chat                     is he paired, the saved names
+  chat from <name> | chat app <url>
+  pair <code> | pair forget   the private link to the phone (code from setup.html)
+  selftest                 encryption, chat and updates
+  version | update         software version | look for a new one now
   chat note <text> | chat voice [text]   fake a note from the phone
   rec [stop|cancel]        record a voice note for the phone
   time | time <HH:MM>      show / set the time by hand
@@ -838,13 +848,20 @@ static void handleCommand(String line) {
   } else if (cmd == "love") love();
   else if (cmd == "rain") startHeartRain(millis());
   else if (cmd == "chat") {
-    if (args == "new") chat::newKey();
-    else if (args.startsWith("from ")) chat::setFrom(args.substring(5));
+    if (args.startsWith("from ")) chat::setFrom(args.substring(5));
     else if (args.startsWith("app ")) chat::setAppUrl(args.substring(4));
     else if (args.startsWith("note ")) chat::fakeNote(args.substring(5), false);
     else if (args.startsWith("voice")) chat::fakeNote(args.length() > 6 ? args.substring(6) : "", true);
     chat::printStatus();
   }
+  else if (cmd == "pair") {
+    if (args == "forget") chat::pair("");
+    else if (args.length()) chat::pair(args);
+    else chat::printStatus();
+  }
+  else if (cmd == "selftest") chat::selfTestSoon();
+  else if (cmd == "version") Serial.printf("version %d\n", FW_VERSION);
+  else if (cmd == "update") ota::request();
   else if (cmd == "rec") { if (args == "stop") chat::stopRecording(true); else if (args == "cancel") chat::stopRecording(false); else chat::startRecording(); }
   else if (cmd == "mic") {
     static int16_t mb[1600];
@@ -1010,7 +1027,7 @@ static void pollSerial() {
     if (ch == '\n') {
       handleCommand(lineBuf);
       lineBuf = "";
-    } else if (lineBuf.length() < 300) lineBuf += ch;
+    } else if (lineBuf.length() < 1200) lineBuf += ch;
   }
 }
 
@@ -1023,6 +1040,8 @@ void setup() {
   digitalWrite(pins::AMP_EN, HIGH);
 
   prefs.begin("bubo", false);
+  ota::begin(prefs);
+  const bool quietStart = ota::quietBoot();
   userBl = prefs.getUChar("bl", 80);
   volumePct = prefs.getUChar("vol", 70);
   nightLvl = prefs.getUChar("night", 0) % 3;
@@ -1084,7 +1103,10 @@ void setup() {
   wasSleepTime = daytime::sleepTime(daytime::daySec());
   lastInteraction = millis();
   blTau = 900;
-  say(Sound::Wake);
+  if (quietStart) {
+    asleep = true;
+    pages::bigEyes.set(Face::Sleep);
+  } else say(Sound::Wake);
   Serial.println("ready - type 'help'");
 }
 

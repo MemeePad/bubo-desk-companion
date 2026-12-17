@@ -25,10 +25,11 @@ ui::Page &recordPage();
 void setVoiceGain(float g);
 
 void printStatus();
-void newKey();
+void pair(const String &code);
+void selfTestSoon();
 void setFrom(const String &name);
 void setAppUrl(const String &url);
 String appUrl();
-void fakeNote(const String &text, bool withVoice);
+void fakeNote(const String &text, bool withVoice, const String &who = "");
 
 }
