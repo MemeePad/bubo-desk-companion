@@ -2,7 +2,7 @@
 
 [![ESP32-S3](https://img.shields.io/badge/ESP32--S3-Arduino-E7352C)](https://github.com/espressif/arduino-esp32) [![PlatformIO](https://img.shields.io/badge/Built_with-PlatformIO-F5822A)](https://platformio.org/) [![MakerWorld](https://img.shields.io/badge/Models-MakerWorld-00AE42)](https://makerworld.com/en/models/3817564-bubo-desk-companion-robot) [![GitHub Pages](https://img.shields.io/badge/Phone_app-GitHub_Pages-222222)](docs) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
-Bubo is a desk companion robot built around an ESP32-S3 with a 2.8" display. It shows animated eyes, the time, the weather and a calendar, runs a pomodoro timer, displays the song playing on Spotify, and receives text and voice notes sent from a companion phone app.
+Bubo is a desk companion robot built around an ESP32-S3 with a 2.8" display. It shows animated eyes, the time, the weather and a calendar, runs a pomodoro timer, displays the song playing on Spotify, and receives encrypted text and voice notes sent from a companion phone app.
 
 Bubo is controlled through a capacitive touch pad inside the head, which recognises taps, caresses, long presses and a hand approaching. Between 23:30 and 09:00 it switches to a night mode and works as a steady warm white night light. The head also takes magnetically attached hats, which are currently being designed.
 
@@ -260,8 +260,11 @@ Touch is calibrated at boot, so the head should not be touched while Bubo starts
 | `weather` | Refresh the weather |
 | `wx <code> [night]`, `wx off` | Preview a weather condition by [WMO code](https://open-meteo.com/en/docs) |
 | `spotify`, `spotify forget`, `spotify demo [off]` | Spotify status, logout and demo song |
-| `chat` | Link key, ntfy topics and pairing link |
-| `chat new`, `chat app <url>` | New link key, phone app address |
+| `chat` | Pairing state, sender name and phone app address |
+| `chat from <name>`, `chat app <url>` | Sender name, phone app address |
+| `pair <code>`, `pair forget` | Connect or disconnect the private chat |
+| `selftest` | Check the encryption, the chat and the update server |
+| `version`, `update` | Firmware version, look for an update now |
 | `chat note <text>`, `chat voice [text]` | Simulate a note from the phone |
 | `rec`, `rec stop`, `rec cancel` | Record a voice note for the phone |
 | `time`, `time HH:MM` | Show or set the time |
@@ -282,22 +285,51 @@ Settings changed through these commands are saved on the device.
 
 ## Phone app
 
-The phone app in [`docs`](docs) is a progressive web app for sending notes, hearts and voice notes and for receiving voice replies. Messages travel through two [ntfy.sh](https://ntfy.sh) topics named after a random link key generated on the device.
-
-| Topic | Direction |
-|---|---|
-| `bubo-<key>-in` | Phone to Bubo |
-| `bubo-<key>-out` | Bubo to phone |
-
-The topics can be read by anyone who knows the key, so the key should be kept private. `chat new` generates a new one.
+The phone app in [`docs`](docs) is a progressive web app for sending notes, hearts and voice notes and for receiving voice replies. Messages travel through a private [Firebase Realtime Database](https://firebase.google.com/docs/database) and are encrypted on the sending device with AES-256-GCM. Every builder needs their own Firebase project.
 
 1. Publish the app with GitHub Pages under Settings → Pages, using branch `main` and folder `/docs`. HTTPS is required for microphone access.
-2. Set the app address on Bubo, without a trailing slash.
+2. Create a project in the [Firebase console](https://console.firebase.google.com/), add a Realtime Database in locked mode and turn on Email/Password under Authentication → Sign-in method.
+3. Add a web app in the project settings, open `setup.html` on the published site and paste the `firebaseConfig` text. The page creates the encryption key and two accounts, shows the database rules to publish, tests them and then gives a phone code and a Bubo code.
+4. Open the app on the phone, paste the phone code in the settings and enter the sender name shown on Bubo and the name of the recipient. Add it to the home screen afterwards.
+5. Set the app address on Bubo, without a trailing slash, and connect it with the Bubo code. The update page also accepts the Bubo code.
    ```
    chat app https://<user>.github.io/<repo>
+   pair <Bubo code>
    ```
-3. Run `chat` and open the printed pairing link on the phone. The app asks for the sender name shown on Bubo and the name of the recipient. Add it to the home screen afterwards.
-4. Install the ntfy app and subscribe to `bubo-<key>-out` on `ntfy.sh` to receive notifications. The settings menu in the app shows the topic and a shortcut to ntfy. Tapping a notification opens the Bubo app, as long as the app address is set with `chat app`.
+6. Install the ntfy app and subscribe on `ntfy.sh` to the topic shown in the app settings to receive notifications. Tapping a notification opens the Bubo app, as long as the app address is set with `chat app`.
+
+### Privacy
+
+The text, voice notes and names in messages are encrypted, and only devices holding one of the two codes can read them. Both codes contain the encryption key and a login, so they should be handled like passwords and never be published.
+
+Google, which runs Firebase, and [ntfy.sh](https://ntfy.sh), which delivers the notifications, can still see IP addresses and when messages are sent. Google can also see the size of each message. Notifications only say that Bubo has something new, never what it is.
+
+## Updates
+
+The private chat, the update page and Wi-Fi updates are new in version 2 and have not been tested on a finished robot yet.
+
+### Update page
+
+The [update page](https://memeepad.github.io/bubo-desk-companion/update.html) installs the firmware from Chrome or Edge on a computer, with Bubo connected over USB. It keeps the saved settings, asks for the Bubo code, runs a self-test and can also restore version 1. It is meant for a Bubo that already runs this firmware. A new board needs the full upload described under [Build and upload](#build-and-upload).
+
+### Wi-Fi updates
+
+While Bubo sleeps at night, it checks the app address for a new version every hour, installs it and restarts quietly. Only files signed with the matching private key are accepted. If a new version does not stay connected to Wi-Fi and running for a minute within the first 15 minutes, Bubo returns to the previous one. The next time it is awake, a note tells what is new.
+
+The public key in `firmware/src/update_key.h` and the files in `docs/fw` belong to this repository. Builders who want to publish their own updates need their own key pair, with the private key kept outside the repository.
+
+1. Create the key pair with OpenSSL and put the key from `public.pem` into `update_key.h`, in the same format.
+   ```powershell
+   openssl ecparam -name prime256v1 -genkey -noout -out "$HOME\bubo-update-key.pem"
+   openssl ec -in "$HOME\bubo-update-key.pem" -pubout -out "$HOME\public.pem"
+   ```
+2. Upload this firmware once over USB, so that Bubo knows the new key.
+3. For each release, increase `FW_VERSION` in `firmware/src/version.h`, build, and sign the result from the `firmware` folder. The text is shown on Bubo after the update.
+   ```powershell
+   python -m platformio run
+   python tools/release.py "What is new"
+   ```
+4. Publish the new files in `docs/fw`.
 
 ## Spotify
 
