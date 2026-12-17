@@ -111,42 +111,42 @@
 
 <dialog id="setup">
   <h2>Pair with Bubo</h2>
-  <p>Type <code>chat</code> into Bubo's serial console and open the pairing link it prints, or paste the key here.</p>
-  <label>Link key</label><input id="keyIn" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <p>Paste the <b>phone code</b> from the setup page. It's the key to your chat, so keep it to yourself.</p>
+  <label>Phone code</label><input id="codeIn" autocomplete="off" autocapitalize="off" spellcheck="false">
   <label>Your name (Bubo shows "from ...")</label><input id="meIn" autocomplete="off">
   <label>Their name (shown on top)</label><input id="nameIn" autocomplete="off">
   <button class="btn" id="saveBtn">Save</button>
   <h2 style="margin-top:22px">Notifications</h2>
   <p>Install the free <b>ntfy</b> app, add a subscription on <code>ntfy.sh</code> with the topic below, and your phone
-    buzzes whenever Bubo sends a voice note or a heart.</p>
+    buzzes whenever Bubo sends something. The notification never says what.</p>
   <p><code id="outTopic"></code></p>
   <a class="btn ghost" id="ntfyLink" href="#">Open in the ntfy app</a>
   <button class="btn ghost" id="closeBtn">Close</button>
 </dialog>
 
+<script src="vault.js"></script>
 <script>
 "use strict";
-const NTFY = "https://ntfy.sh";
 const RATE = 16000;
 const MAX_REC_MS = 60000;
 const $ = (id) => document.getElementById(id);
 
 const hash = new URLSearchParams(location.hash.slice(1));
-if (hash.get("k")) {
-  localStorage.key_ = hash.get("k");
-  history.replaceState(null, "", location.pathname);
-}
-let key = localStorage.key_ || "";
+if (Vault.readCode(hash.get("p") || "")) localStorage.code_ = hash.get("p");
+if (location.hash) history.replaceState(null, "", location.pathname);
+let link = Vault.readCode(localStorage.code_ || "");
+let box = link && Vault.connect(link);
 let herName = localStorage.her_ || "";
 let myName = localStorage.me_ || "";
-const topicIn = () => `bubo-${key}-in`, topicOut = () => `bubo-${key}-out`;
+delete localStorage.key_;
+delete localStorage.since;
 
 let msgs = JSON.parse(localStorage.msgs || "[]");
-let since = localStorage.since || "";
+let seen = JSON.parse(localStorage.seen || "{}");
 const save = () => {
   if (msgs.length > 400) msgs = msgs.slice(-400);
   localStorage.msgs = JSON.stringify(msgs);
-  localStorage.since = since;
+  localStorage.seen = JSON.stringify(seen);
 };
 
 const db = new Promise((ok) => {
@@ -171,7 +171,9 @@ const fmtTime = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digi
 const fmtDay = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
 const dur = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
+const isMine = (m) => m.mine ?? (m.topic || "").endsWith("-in");
 function kindOf(m) {
+  if (m.kind) return m.kind === "seen" ? "sys" : m.kind;
   const tags = m.tags || [];
   if (m.attachment || tags.includes("bubo-voice")) return "voice";
   if (tags.includes("bubo-heart") || tags.includes("heart") || /^[\s♥❤️💕💖]+$/.test(m.message || "")) return "heart";
@@ -190,7 +192,7 @@ function render() {
   for (const m of msgs) {
     const day = fmtDay(m.time);
     if (day !== lastDay) { list.insertAdjacentHTML("beforeend", `<div class="day">${day}</div>`); lastDay = day; }
-    const mine = m.topic === topicIn(), k = kindOf(m);
+    const mine = isMine(m), k = kindOf(m);
     const el = document.createElement("div");
     if (k === "sys") {
       el.className = "sys";
@@ -202,7 +204,7 @@ function render() {
     } else if (k === "voice") {
       el.className = `msg ${mine ? "me" : "her"}`;
       el.innerHTML = `<div class="voice"><button>▶</button><div class="bar"><i></i></div><small>${
-        (m.message || "").match(/\d+:\d\d/)?.[0] || ""}</small></div><span class="t">${fmtTime(m.time)}</span>`;
+        m.secs != null ? dur(m.secs) : (m.message || "").match(/\d+:\d\d/)?.[0] || ""}</small></div><span class="t">${fmtTime(m.time)}</span>`;
       wireVoice(el, m);
     } else {
       el.className = `msg ${mine ? "me" : "her"}`;
@@ -220,9 +222,9 @@ function wireVoice(el, m) {
   btn.onclick = async () => {
     if (playing) { playing.pause(); playing.onend?.(); if (playing.btn === btn) { playing = null; return; } }
     let blob = await getVoice(m.id);
-    if (!blob && m.attachment) {
-      try { blob = await (await fetch(m.attachment.url)).blob(); putVoice(m.id, blob); }
-      catch { return toast("That voice note has expired"); }
+    if (!blob && m.kind && box) {
+      try { blob = await fetchVoice(m); }
+      catch { return toast("Couldn't load that voice note"); }
     }
     if (!blob) return toast("That voice note has expired");
     const a = new Audio(URL.createObjectURL(blob));
@@ -246,47 +248,99 @@ function loveFace() {
   clearTimeout(loveFace.h); loveFace.h = setTimeout(() => $("face").classList.remove("love"), 2400);
 }
 
-async function poll() {
-  if (!key) return;
-  try {
-    const r = await fetch(`${NTFY}/${topicIn()},${topicOut()}/json?poll=1&since=${since || "12h"}`);
-    if (!r.ok) throw 0;
-    const lines = (await r.text()).split("\n").filter(Boolean);
-    let fromHer = false, changed = false;
-    for (const l of lines) {
-      const m = JSON.parse(l);
-      if (m.event !== "message") continue;
-      since = m.id;
-      if (msgs.some((x) => x.id === m.id)) continue;
-      msgs.push({ id: m.id, time: m.time, topic: m.topic, message: m.message, tags: m.tags, attachment: m.attachment });
-      changed = true;
-      if (m.topic === topicOut()) fromHer = true;
-      if (m.attachment && m.topic === topicOut())
-        fetch(m.attachment.url).then((x) => x.blob()).then((b) => putVoice(m.id, b)).catch(() => {});
-    }
-    if (changed) { msgs.sort((a, b) => a.time - b.time); save(); render(); }
-    if (fromHer) loveFace();
-    $("sub").textContent = herName ? `${herName}'s little robot` : "connected";
-  } catch { $("sub").textContent = "offline…"; }
+let streams = [], heard = 0, retryMs = 5000, retryTimer = 0, renderTimer = 0, listening = 0;
+
+async function fetchVoice(m) {
+  const blob = new Blob([await box.voice(isMine(m) ? "in" : "out", m.id)], { type: "audio/wav" });
+  await putVoice(m.id, blob);
+  return blob;
 }
 
-async function publish(body, params) {
-  const q = new URLSearchParams({ ...params, ...(myName ? { title: myName } : {}) }).toString();
-  const r = await fetch(`${NTFY}/${topicIn()}${q ? "?" + q : ""}`, { method: "POST", body });
-  if (!r.ok) throw new Error(r.status);
-  setTimeout(poll, 300);
+function add(m) {
+  if (msgs.some((x) => x.id === m.id)) return false;
+  msgs.push(m);
+  msgs.sort((a, b) => a.time - b.time);
+  save();
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(render, 50);
+  return true;
+}
+
+async function take(dir, id, b64) {
+  if (typeof b64 !== "string" || msgs.some((x) => x.id === id)) return;
+  let m;
+  try { m = await box.read(dir, id, b64); } catch { return console.warn("a message with another key was ignored"); }
+  if (id > (seen[dir] || "")) seen[dir] = id;
+  const msg = { id, time: Vault.timeOf(id), mine: dir === "in", kind: m.k, message: m.x || "", secs: m.s };
+  if (!add(msg) || dir === "in") return;
+  loveFace();
+  if (m.k === "voice") fetchVoice(msg).catch(() => {});
+}
+
+function offline() {
+  for (const s of streams) s.close();
+  streams = [];
+  box?.forgetToken();
+  $("sub").textContent = "offline…";
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(listen, retryMs);
+  retryMs = Math.min(retryMs * 2, 60000);
+}
+
+async function listen() {
+  clearTimeout(retryTimer);
+  for (const s of streams) s.close();
+  streams = [];
+  if (!box) return;
+  const turn = ++listening, mine = box;
+  heard = Date.now();
+  try {
+    const urls = await Promise.all(["in", "out"].map((dir) => {
+      const from = seen[dir] ? String(Math.max(0, Number(seen[dir].slice(0, 13)) - 864e5)).padStart(13, "0") : "0";
+      return mine.url(`/m/${dir}`, `&orderBy=${encodeURIComponent('"$key"')}&startAt=${encodeURIComponent(`"${from}"`)}`);
+    }));
+    if (turn !== listening) return;
+    ["in", "out"].forEach((dir, i) => {
+      const s = new EventSource(urls[i]);
+      streams.push(s);
+      const got = (e) => {
+        heard = Date.now(); retryMs = 5000;
+        $("sub").textContent = herName ? `${herName}'s little robot` : "connected";
+        const { path, data } = JSON.parse(e.data);
+        if (path === "/") for (const id of Object.keys(data || {}).sort()) take(dir, id, data[id]);
+        else take(dir, path.slice(1), data);
+      };
+      s.addEventListener("put", got);
+      s.addEventListener("patch", got);
+      s.addEventListener("keep-alive", () => { heard = Date.now(); });
+      for (const bad of ["cancel", "auth_revoked", "error"])
+        s.addEventListener(bad, () => { if (streams.includes(s)) { if (bad === "auth_revoked") retryMs = 500; offline(); } });
+    });
+    if (Date.now() - (localStorage.cleaned || 0) > 864e5) {
+      localStorage.cleaned = Date.now();
+      mine.clean(30).catch(() => {});
+    }
+  } catch (e) { if (turn === listening) { console.warn(e.message); offline(); } }
+}
+
+async function publish(kind, extra = {}, wav) {
+  const id = await box.send({ k: kind, ...extra, ...(myName ? { n: myName } : {}) }, wav, seen.in);
+  if (wav) await putVoice(id, new Blob([wav], { type: "audio/wav" }));
+  add({ id, time: Vault.timeOf(id), mine: true, kind, message: extra.x || "", secs: extra.s });
 }
 
 async function sendText() {
   const t = $("text").value.trim();
-  if (!t || !key) return;
+  if (!t) return;
+  if (!box) return openSetup();
+  if (new TextEncoder().encode(t).length > 4000) return toast("That's too long for Bubo");
   $("text").value = ""; grow(); setMain();
-  try { await publish(t); } catch { $("text").value = t; toast("Couldn't send, try again"); }
+  try { await publish("text", { x: t }); } catch (e) { $("text").value = t; grow(); setMain(); toast(`Couldn't send (${e.message})`); }
 }
 
 async function sendHeart() {
-  if (!key) return;
-  try { await publish("♥", { tags: "bubo-heart" }); toast("♥ sent"); } catch { toast("Couldn't send"); }
+  if (!box) return openSetup();
+  try { await publish("heart"); toast("♥ sent"); } catch (e) { toast(`Couldn't send (${e.message})`); }
 }
 
 let rec = null, recChunks = [], recStart = 0, recTimer = 0, cancelRec = false, starting = false, micStream = null;
@@ -304,7 +358,7 @@ function releaseMic() {
 }
 
 async function startRec() {
-  if (!key) return openSetup();
+  if (!box) return openSetup();
   if (rec || starting) return;
   starting = true;
   let stream;
@@ -322,7 +376,7 @@ async function startRec() {
     try {
       const wav = await toWav(new Blob(recChunks, { type: recorder.mimeType || "audio/mp4" }));
       toast("Sending…");
-      await publish(new Blob([wav]), { filename: "voice.wav", tags: "bubo-voice", message: `voice note (${dur(ms / 1000)})` });
+      await publish("voice", { s: Math.round(ms / 1000) }, wav);
       toast("Voice note sent ♥");
     } catch (e) { toast(`Couldn't send the voice note (${e && e.message ? e.message : e})`); console.error(e); }
   };
@@ -377,7 +431,7 @@ async function toWav(blob) {
   v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
   str(36, "data"); v.setUint32(40, n * 2, true);
   for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i] * g)) * 32767, true);
-  return buf;
+  return new Uint8Array(buf);
 }
 
 const text = $("text"), mainBtn = $("mainBtn");
@@ -395,33 +449,36 @@ $("recCancel").onclick = () => stopRec(true);
 document.addEventListener("visibilitychange", () => { if (document.hidden) releaseMic(); });
 $("heartBtn").onclick = sendHeart;
 
-function openSetup() {
-  $("keyIn").value = key; $("meIn").value = myName; $("nameIn").value = herName;
-  $("outTopic").textContent = key ? topicOut() : "(pair first)";
-  $("ntfyLink").href = key ? `ntfy://ntfy.sh/${topicOut()}` : "#";
-  $("setup").showModal();
+async function openSetup() {
+  $("codeIn").value = ""; $("meIn").value = myName; $("nameIn").value = herName;
+  $("codeIn").placeholder = box ? "Paired ✓ (paste a new one to change it)" : "bubo1.…";
+  const topic = link ? await Vault.notifyTopic(link) : "";
+  $("outTopic").textContent = topic || "(pair first)";
+  $("ntfyLink").href = topic ? `ntfy://ntfy.sh/${topic}` : "#";
+  if (!$("setup").open) $("setup").showModal();
 }
 $("gear").onclick = openSetup;
 $("closeBtn").onclick = () => $("setup").close();
 $("saveBtn").onclick = () => {
-  const k = $("keyIn").value.trim().toLowerCase();
-  if (k !== key) { key = k; msgs = []; since = ""; save(); }
-  const me = $("meIn").value.trim();
-  if (!me) { toast("Add your name"); return; }
+  const code = $("codeIn").value.trim(), me = $("meIn").value.trim();
+  if (code) {
+    const l = Vault.readCode(code);
+    if (!l) return toast("That code isn't complete");
+    localStorage.code_ = code.match(/bubo1\.[A-Za-z0-9_-]+/)[0];
+    link = l; box = Vault.connect(l); seen = {}; save();
+  }
+  if (!box) return toast("Paste the phone code first");
+  if (!me) return toast("Add your name");
   myName = me; localStorage.me_ = myName;
   herName = $("nameIn").value.trim(); localStorage.her_ = herName;
-  localStorage.key_ = key;
-  $("setup").close(); render(); poll();
+  $("setup").close(); render(); listen();
 };
 
 render();
-if (!key || !myName) openSetup(); else poll();
-let timer = setInterval(poll, 4000);
-document.addEventListener("visibilitychange", () => {
-  clearInterval(timer);
-  timer = setInterval(poll, document.hidden ? 30000 : 4000);
-  if (!document.hidden) poll();
-});
+if (!box || !myName) openSetup();
+if (box) listen();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) listen(); });
+setInterval(() => { if (!document.hidden && streams.length && Date.now() - heard > 90000) listen(); }, 15000);
 for (const ev of ["gesturestart", "gesturechange"]) document.addEventListener(ev, (e) => e.preventDefault());
 let lastTouchEnd = 0;
 document.addEventListener("touchend", (e) => { const t = Date.now(); if (t - lastTouchEnd < 300 && !e.target.closest("button")) e.preventDefault(); lastTouchEnd = t; }, { passive: false });

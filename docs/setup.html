@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Bubo · Private chat setup</title>
+<style>
+  body { background: #0e0d12; color: #fff4e4; font: 600 17px ui-rounded, system-ui, sans-serif; max-width: 420px;
+    margin: auto; padding: 40px 24px; text-align: center; }
+  h1 { font-size: 26px; }
+  p { color: #b9adb5; line-height: 1.5; }
+  input, button { box-sizing: border-box; width: 100%; border: 0; border-radius: 16px; padding: 15px; font: inherit;
+    margin-top: 14px; }
+  input { background: #1d1a24; color: #fff4e4; }
+  button { background: #ff5f78; color: #fff; font-weight: 800; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  label { display: flex; gap: 8px; align-items: center; margin-top: 12px; color: #b9adb5; font-size: 15px; }
+  label input { width: auto; margin: 0; }
+  [hidden] { display: none; }
+</style>
+<style>
+  body { max-width: 560px; text-align: left; }
+  h1 { text-align: center; }
+  h2 { font-size: 19px; margin-top: 34px; }
+  textarea { box-sizing: border-box; width: 100%; border: 0; border-radius: 16px; padding: 15px; background: #1d1a24;
+    color: #fff4e4; font: 13px ui-monospace, monospace; resize: vertical; }
+  .ghost { background: #1d1a24; }
+  li { color: #b9adb5; line-height: 1.5; }
+  b { color: #fff4e4; }
+</style>
+</head>
+<body>
+<h1>Private chat setup</h1>
+<p>Do this once, on your own computer. Everything is made in this page and nothing is saved here.</p>
+
+<h2>1. Your Firebase project</h2>
+<p>In the <b>project settings</b>, add a <b>web app</b> and paste the whole <b>firebaseConfig</b> text here. It must contain <b>apiKey</b> and <b>databaseURL</b>.</p>
+<textarea id="config" rows="7" spellcheck="false" placeholder="const firebaseConfig = { ... };"></textarea>
+<button id="make">Create the private chat</button>
+<p id="p1"></p>
+
+<div id="s2" hidden>
+  <h2>2. Lock the database</h2>
+  <p>Open <b>Realtime Database → Rules</b>, replace everything there with this, and press <b>Publish</b>. It lets in only Bubo and your phone.</p>
+  <textarea id="rules" rows="9" readonly></textarea>
+  <button class="ghost" id="copyRules">Copy the rules</button>
+  <button id="test">I published them, test it</button>
+  <p id="p2"></p>
+</div>
+
+<div id="s3" hidden>
+  <h2>3. The two codes</h2>
+  <p>They are like passwords. Keep a copy of both in a safe place, then close this page.</p>
+  <p><b>Phone code</b>: paste it in your Bubo app, under settings. Only for you.</p>
+  <textarea id="phone" rows="4" readonly></textarea>
+  <button class="ghost" id="copyPhone">Copy the phone code</button>
+  <p><b>Bubo code</b>: for the update page. Send it only to the person who has Bubo.</p>
+  <textarea id="bubo" rows="4" readonly></textarea>
+  <button class="ghost" id="copyBubo">Copy the Bubo code</button>
+</div>
+
+<script src="vault.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+let phone = null, bubo = null;
+
+function rulesFor(phoneId, buboId) {
+  const p = `auth.uid === '${phoneId}'`, b = `auth.uid === '${buboId}'`;
+  const both = `auth != null && (${p} || ${b})`;
+  return JSON.stringify({ rules: {
+    ".read": false, ".write": false,
+    m: {
+      ".read": both,
+      in: { $id: { ".write": `auth != null && ${p}`, ".validate": "newData.isString() && newData.val().length < 8000" } },
+      out: { $id: { ".write": `auth != null && (${b} || (${p} && !newData.exists()))`, ".validate": "newData.isString() && newData.val().length < 8000" } },
+    },
+    v: { $id: { ".read": both, ".write": both, ".validate": "newData.isString() && newData.val().length < 5000000" } },
+  } }, null, 2);
+}
+
+$("make").onclick = async () => {
+  const text = $("config").value;
+  const api = text.match(/apiKey["']?\s*:\s*["']([^"']+)/)?.[1];
+  const db = text.match(/databaseURL["']?\s*:\s*["'](https:\/\/[^"']+)/)?.[1]?.replace(/\/+$/, "");
+  if (!api) return $("p1").textContent = "I can't find apiKey in that text.";
+  if (!db) return $("p1").textContent = "I can't find databaseURL. Create the Realtime Database first, then copy the text again.";
+  $("make").disabled = true;
+  $("p1").textContent = "Working...";
+  try {
+    const key = Vault.toB64(Vault.random(32));
+    const make = async (who) => {
+      const email = `${who}-${Vault.randomText(8)}@bubo-chat.example.com`, pass = Vault.randomText(32);
+      const j = await Vault.account("signUp", api, email, pass);
+      return { db, api, email, pass, key, uid: j.localId };
+    };
+    phone = await make("phone");
+    bubo = await make("bubo");
+    $("rules").value = rulesFor(phone.uid, bubo.uid);
+    $("s2").hidden = false;
+    $("p1").textContent = "Done. Keep this page open until you have both codes.";
+    $("s2").scrollIntoView({ behavior: "smooth" });
+  } catch (e) {
+    $("make").disabled = false;
+    $("p1").textContent = /OPERATION_NOT_ALLOWED|CONFIGURATION_NOT_FOUND|ADMIN_ONLY/.test(e.message)
+      ? "Turn on Email/Password under Authentication → Sign-in method, then try again."
+      : `That didn't work: ${e.message}`;
+  }
+};
+
+$("test").onclick = async () => {
+  $("p2").textContent = "Testing...";
+  $("test").disabled = true;
+  try {
+    const a = Vault.connect(phone), b = Vault.connect(bubo);
+    const id = await a.send({ k: "text", x: "test" });
+    const seen = await (await b.call("GET", `/m/in/${id}`)).json();
+    if ((await b.read("in", id, seen)).x !== "test") throw new Error("the message came back wrong");
+    await a.call("DELETE", `/m/in/${id}`);
+    const stranger = await fetch(`${phone.db}/m.json`);
+    if (stranger.ok) throw new Error("strangers can still read it. Publish the rules again");
+    $("phone").value = Vault.makeCode(phone);
+    $("bubo").value = Vault.makeCode(bubo);
+    $("s3").hidden = false;
+    $("p2").textContent = "It works, and strangers are locked out ♥";
+    $("s3").scrollIntoView({ behavior: "smooth" });
+  } catch (e) { $("p2").textContent = `Not yet: ${e.message}. Check that the rules are published, then try again.`; }
+  $("test").disabled = false;
+};
+
+for (const [button, box] of [["copyRules", "rules"], ["copyPhone", "phone"], ["copyBubo", "bubo"]])
+  $(button).onclick = async () => {
+    await navigator.clipboard.writeText($(box).value);
+    const t = $(button).textContent;
+    $(button).textContent = "Copied ✓";
+    setTimeout(() => { $(button).textContent = t; }, 1500);
+  };
+addEventListener("beforeunload", (e) => { if (phone) e.preventDefault(); });
+</script>
+</body>
+</html>
