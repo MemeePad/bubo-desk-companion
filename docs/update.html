@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bubo · Update</title>
+<style>
+  body { background: #0e0d12; color: #fff4e4; font: 600 17px ui-rounded, system-ui, sans-serif; max-width: 420px;
+    margin: auto; padding: 40px 24px; text-align: center; }
+  h1 { font-size: 26px; }
+  p { color: #b9adb5; line-height: 1.5; }
+  input, button { box-sizing: border-box; width: 100%; border: 0; border-radius: 16px; padding: 15px; font: inherit;
+    margin-top: 14px; }
+  input { background: #1d1a24; color: #fff4e4; }
+  button { background: #ff5f78; color: #fff; font-weight: 800; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  label { display: flex; gap: 8px; align-items: center; margin-top: 12px; color: #b9adb5; font-size: 15px; }
+  label input { width: auto; margin: 0; }
+  [hidden] { display: none; }
+</style>
+<style>
+  .bar { height: 12px; border-radius: 6px; background: #1d1a24; overflow: hidden; margin-top: 22px; }
+  .bar i { display: block; height: 100%; width: 0; background: #ff5f78; transition: width .2s; }
+  .ghost { background: none; color: #b9adb5; font-weight: 600; font-size: 14px; text-decoration: underline; }
+  ul { list-style: none; padding: 0; color: #b9adb5; line-height: 1.8; }
+</style>
+</head>
+<body>
+<h1 id="h">Update Bubo</h1>
+<p id="p">Plug Bubo into this computer with a USB cable, then press the button and pick the one called "USB JTAG/serial debug unit".</p>
+<div class="bar" id="bar" hidden><i id="fill"></i></div>
+<button id="go">Update Bubo</button>
+<form id="form" hidden>
+  <input id="code" placeholder="Bubo code (bubo1.…)" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+  <button id="save">Connect the chat</button>
+</form>
+<ul id="checks"></ul>
+<button class="ghost" id="skip" hidden>Bubo is already updated, only enter the code</button>
+<button class="ghost" id="back">Something is wrong, go back to the old version</button>
+<script>
+const FLASHER = "https://cdn.jsdelivr.net/npm/esptool-js@0.7.1/bundle.js";
+const FLASHER_HASH = "sha384-R7M5x0+GwSLMKyW/eaOXTpGvndgm3YE4rrdo1TwLYsWwROlpwWUj8X/93NvYLfaH";
+const APP = 0x10000, BOOT_CHOICE = 0xe000;
+const $ = (id) => document.getElementById(id);
+const say = (title, text) => { $("h").textContent = title; $("p").textContent = text; };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const FILTER = { usbVendorId: 0x303a };
+let port = null, heard = "", reader = null;
+
+const hex = async (bytes) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+async function getRelease(old) {
+  const list = await (await fetch(`fw/${old ? "old" : "latest"}.json?t=${Date.now()}`)).json();
+  const r = await fetch(`fw/bubo-${list.v}.bin`);
+  if (!r.ok) throw new Error("the update file isn't online yet");
+  const data = new Uint8Array(await r.arrayBuffer());
+  if (data.length !== list.size || await hex(data) !== list.sha256) throw new Error("the update file is damaged");
+  return { v: list.v, data };
+}
+
+async function getFlasher() {
+  const r = await fetch(FLASHER, { integrity: FLASHER_HASH });
+  const url = URL.createObjectURL(new Blob([await r.text()], { type: "text/javascript" }));
+  return import(url);
+}
+
+async function flash(old) {
+  let transport = null;
+  try {
+    const picked = await navigator.serial.requestPort({ filters: [FILTER] });
+    await hangUp();
+    busy(true);
+    say("Getting ready", "Downloading the update...");
+    const [{ v, data }, lib] = await Promise.all([getRelease(old), getFlasher()]);
+    say("Updating Bubo", "Don't unplug him. This takes a minute or two.");
+    transport = new lib.Transport(picked);
+    const loader = new lib.ESPLoader({ transport, baudrate: 115200 });
+    const chip = await loader.main();
+    if (!/ESP32-S3/.test(chip)) throw new Error("that isn't Bubo");
+    await loader.writeFlash({
+      fileArray: [{ data, address: APP }, { data: new Uint8Array(0x2000).fill(0xff), address: BOOT_CHOICE }],
+      flashMode: "keep", flashFreq: "keep", flashSize: "keep", eraseAll: false, compress: true,
+      reportProgress: (i, done, total) => { if (!i) $("fill").style.width = `${Math.round(100 * done / total)}%`; },
+    });
+    await loader.after("hard_reset");
+    await transport.disconnect();
+    transport = null;
+    say("Restarting Bubo", "One moment...");
+    await wait(5000);
+    await talk(old, v);
+  } catch (e) {
+    console.error(e);
+    if (transport) await transport.disconnect().catch(() => {});
+    busy(false);
+    if (e.name === "NotFoundError") return;
+    say("That didn't work", `${e.message}. Unplug Bubo, plug him in again, reload this page and retry. He can't break from this.`);
+  }
+}
+
+function busy(on) {
+  $("go").hidden = $("back").hidden = $("skip").hidden = on;
+  $("bar").hidden = !on;
+  $("fill").style.width = "0";
+  $("form").hidden = true;
+  $("checks").innerHTML = "";
+}
+
+async function hangUp() {
+  if (!port) return;
+  const p = port;
+  port = null;
+  await reader?.cancel().catch(() => {});
+  await p.close().catch(() => {});
+}
+
+async function call() {
+  for (let i = 0; i < 10; i++) {
+    for (const p of await navigator.serial.getPorts()) {
+      if (p.getInfo().usbVendorId !== FILTER.usbVendorId) continue;
+      try { await p.open({ baudRate: 115200 }); } catch { continue; }
+      port = p;
+      listen(p);
+      return true;
+    }
+    await wait(1000);
+  }
+  return false;
+}
+
+async function listen(p) {
+  const decoder = new TextDecoder();
+  reader = p.readable.getReader();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      heard = (heard + decoder.decode(value, { stream: true })).slice(-6000);
+    }
+  } catch { }
+  reader.releaseLock();
+}
+
+async function ask(line, pattern, ms) {
+  heard = "";
+  const w = port.writable.getWriter();
+  try { await w.write(new TextEncoder().encode(line + "\n")); } finally { w.releaseLock(); }
+  for (let t = 0; t < ms; t += 100) {
+    await wait(100);
+    const m = heard.match(pattern);
+    if (m) return m;
+  }
+  return null;
+}
+
+async function talk(old, v) {
+  if (!await call()) {
+    busy(false);
+    return say("Updated", "Unplug Bubo and plug him in again, then press \"only enter the code\".");
+  }
+  if (old) {
+    const back = await ask("wifi", /wifi: saved/, 8000);
+    $("bar").hidden = true;
+    return say(back ? "Back to the old version" : "Almost", back ? "You can unplug him now." : "Unplug Bubo and plug him in again.");
+  }
+  let m = null;
+  for (let i = 0; i < 6 && !m; i++) m = await ask("version", /version (\d+)/, 2000);
+  $("bar").hidden = true;
+  if (!m) { busy(false); return say("Bubo isn't answering", "Unplug him, plug him in again and reload this page."); }
+  if (v && Number(m[1]) !== v) { busy(false); return say("The update didn't stick", "Please try once more."); }
+  if (await ask("pair", /chat: paired/, 1500)) return check();
+  $("form").hidden = false;
+  say("Bubo is updated ♥", "Now paste the Bubo code you were sent.");
+}
+
+async function check() {
+  $("form").hidden = true;
+  say("Checking Bubo", "He's testing himself, this can take a minute...");
+  const ok = await ask("selftest", /selftest: done.*/, 90000);
+  const log = heard;
+  const list = [["Encryption", /encryption OK, large files OK/], ["Private chat", /selftest: chat OK/], ["Wi-Fi updates", /selftest: updates OK/]];
+  $("checks").innerHTML = "";
+  let good = !!ok;
+  for (const [name, re] of list) {
+    const pass = re.test(log);
+    good &&= pass;
+    $("checks").insertAdjacentHTML("beforeend", `<li>${pass ? "✓" : "✗"} ${name}</li>`);
+  }
+  if (good) return say("Bubo is ready ♥", "You can unplug him and put him back in his place.");
+  console.log(log);
+  const online = !/wifi: saved "[^"\n]*", not connected/.test((await ask("wifi", /wifi: saved.*/, 2000) || [""])[0]);
+  say("Almost", online ? "Something in the list has an ✗. Send a picture of this page." : "Bubo isn't on the Wi-Fi yet. Connect him with the Wi-Fi page first, then come back here.");
+  $("skip").hidden = false;
+}
+
+$("form").onsubmit = async (e) => {
+  e.preventDefault();
+  const code = $("code").value.match(/bubo1\.[A-Za-z0-9_-]+/)?.[0];
+  if (!code) return say("Hmm", "That code isn't complete. It starts with bubo1.");
+  $("save").disabled = true;
+  try {
+    const m = await ask(`pair ${code}`, /chat: (paired|that code)/, 15000);
+    $("code").value = "";
+    if (m?.[1] === "paired") await check();
+    else say("Hmm", "Bubo didn't accept that code. Copy it again, all of it.");
+  } catch { say("Lost Bubo", "Plug him in again and reload this page."); }
+  $("save").disabled = false;
+};
+
+$("go").onclick = () => flash(false);
+$("back").onclick = () => { if (confirm("Put the old version back on Bubo?")) flash(true); };
+$("skip").hidden = false;
+$("skip").onclick = async () => {
+  try { await navigator.serial.requestPort({ filters: [FILTER] }); } catch { return; }
+  await hangUp();
+  busy(true);
+  say("Looking for Bubo", "One moment...");
+  await talk(false, 0);
+};
+
+if (!("serial" in navigator)) {
+  for (const id of ["go", "back", "skip"]) $(id).hidden = true;
+  say("Open this on a computer", "This page needs Chrome or Edge on a computer. It doesn't work on phones, Safari or Firefox.");
+}
+</script>
+</body>
+</html>
