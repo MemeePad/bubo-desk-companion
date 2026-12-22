@@ -92,6 +92,7 @@
     background: #2c2833; padding: 9px 16px; border-radius: 14px; font-size: 14px; opacity: 0; transition: opacity .26s;
     pointer-events: none; }
   .toast.on { opacity: 1; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -117,10 +118,8 @@
   <label>Their name (shown on top)</label><input id="nameIn" autocomplete="off">
   <button class="btn" id="saveBtn">Save</button>
   <h2 style="margin-top:22px">Notifications</h2>
-  <p>Install the free <b>ntfy</b> app, add a subscription on <code>ntfy.sh</code> with the topic below, and your phone
-    buzzes whenever Bubo sends something. The notification never says what.</p>
-  <p><code id="outTopic"></code></p>
-  <a class="btn ghost" id="ntfyLink" href="#">Open in the ntfy app</a>
+  <p id="pushText"></p>
+  <button class="btn" id="pushBtn">Allow notifications</button>
   <button class="btn ghost" id="closeBtn">Close</button>
 </dialog>
 
@@ -271,6 +270,7 @@ async function take(dir, id, b64) {
   let m;
   try { m = await box.read(dir, id, b64); } catch { return console.warn("a message with another key was ignored"); }
   if (id > (seen[dir] || "")) seen[dir] = id;
+  if (m.k === "push") return save();
   const msg = { id, time: Vault.timeOf(id), mine: dir === "in", kind: m.k, message: m.x || "", secs: m.s };
   if (!add(msg) || dir === "in") return;
   loveFace();
@@ -449,12 +449,58 @@ $("recCancel").onclick = () => stopRec(true);
 document.addEventListener("visibilitychange", () => { if (document.hidden) releaseMic(); });
 $("heartBtn").onclick = sendHeart;
 
+const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const b64url = (bytes) => Vault.toB64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+async function pushKey() {
+  if (!localStorage.push_key) {
+    const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const pub = b64url(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
+    localStorage.push_key = JSON.stringify({ pub, d: (await crypto.subtle.exportKey("jwk", pair.privateKey)).d });
+  }
+  return JSON.parse(localStorage.push_key);
+}
+
+async function linkPush(again) {
+  const key = await pushKey();
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription() ||
+    await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64url(key.pub) });
+  const mark = `${sub.endpoint} ${link.email}`;
+  if (!again && localStorage.push_sent === mark) return;
+  await box.setPush({ u: sub.endpoint, q: key.pub, d: key.d });
+  localStorage.push_sent = mark;
+}
+
+function showPush() {
+  const on = canPush && Notification.permission === "granted" && !!localStorage.push_sent;
+  $("pushBtn").hidden = !canPush;
+  $("pushBtn").textContent = on ? "Send a test" : "Allow notifications";
+  $("pushText").textContent = !canPush
+    ? "Open this from your Home Screen first: in Safari tap Share, then Add to Home Screen. It needs iOS 16.4 or newer."
+    : on ? "On ✓ Your phone shows a notification when Bubo sends something. It never says what."
+    : Notification.permission === "denied" ? "They are blocked. Allow them for Bubo in your phone's settings, then come back."
+    : "Your phone shows a notification when Bubo sends something. It never says what.";
+}
+
+$("pushBtn").onclick = async () => {
+  if (!box) return toast("Pair first");
+  $("pushBtn").disabled = true;
+  try {
+    if (await Notification.requestPermission() === "granted") {
+      await linkPush(true);
+      toast("Bubo will send you a test");
+    }
+  } catch (e) { toast(`That didn't work (${e.message})`); }
+  $("pushBtn").disabled = false;
+  showPush();
+};
+
 async function openSetup() {
+  showPush();
   $("codeIn").value = ""; $("meIn").value = myName; $("nameIn").value = herName;
   $("codeIn").placeholder = box ? "Paired ✓ (paste a new one to change it)" : "bubo1.…";
-  const topic = link ? await Vault.notifyTopic(link) : "";
-  $("outTopic").textContent = topic || "(pair first)";
-  $("ntfyLink").href = topic ? `ntfy://ntfy.sh/${topic}` : "#";
   if (!$("setup").open) $("setup").showModal();
 }
 $("gear").onclick = openSetup;
@@ -471,7 +517,7 @@ $("saveBtn").onclick = () => {
   if (!me) return toast("Add your name");
   myName = me; localStorage.me_ = myName;
   herName = $("nameIn").value.trim(); localStorage.her_ = herName;
-  $("setup").close(); render(); listen();
+  $("setup").close(); render(); listen(); keepPush();
 };
 
 render();
@@ -483,6 +529,10 @@ for (const ev of ["gesturestart", "gesturechange"]) document.addEventListener(ev
 let lastTouchEnd = 0;
 document.addEventListener("touchend", (e) => { const t = Date.now(); if (t - lastTouchEnd < 300 && !e.target.closest("button")) e.preventDefault(); lastTouchEnd = t; }, { passive: false });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+function keepPush() {
+  if (box && canPush && Notification.permission === "granted" && localStorage.push_sent) linkPush(false).catch((e) => console.warn(e.message));
+}
+keepPush();
 </script>
 </body>
 </html>

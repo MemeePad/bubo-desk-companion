@@ -144,7 +144,13 @@ async function listen(p) {
 async function ask(line, pattern, ms) {
   heard = "";
   const w = port.writable.getWriter();
-  try { await w.write(new TextEncoder().encode(line + "\n")); } finally { w.releaseLock(); }
+  const bytes = new TextEncoder().encode(line + "\n");
+  try {
+    for (let i = 0; i < bytes.length; i += 64) {  // small pieces: Bubo loses the end of a long code otherwise
+      if (i) await wait(60);
+      await w.write(bytes.slice(i, i + 64));
+    }
+  } finally { w.releaseLock(); }
   for (let t = 0; t < ms; t += 100) {
     await wait(100);
     const m = heard.match(pattern);
@@ -178,7 +184,7 @@ async function check() {
   say("Checking Bubo", "He's testing himself, this can take a minute...");
   const ok = await ask("selftest", /selftest: done.*/, 90000);
   const log = heard;
-  const list = [["Encryption", /encryption OK, large files OK/], ["Private chat", /selftest: chat OK/], ["Wi-Fi updates", /selftest: updates OK/]];
+  const list = [["Encryption", /encryption OK, large files OK/], ["Private chat", /selftest: chat OK/], ["Notifications", /selftest: notifications (OK|off)/], ["Wi-Fi updates", /selftest: updates OK/]];
   $("checks").innerHTML = "";
   let good = !!ok;
   for (const [name, re] of list) {

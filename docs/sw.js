@@ -1,4 +1,4 @@
-const CACHE = "bubo-v2";
+const CACHE = "bubo-v3";
 const SHELL = ["./", "index.html", "vault.js", "manifest.json", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))));
@@ -12,4 +12,10 @@ self.addEventListener("fetch", (e) => {
     caches.open(CACHE).then((c) => c.put(e.request, copy));
     return r;
   }).catch(() => caches.match(e.request)));
+});
+self.addEventListener("push", (e) => e.waitUntil(self.registration.showNotification("Bubo", {
+  body: "Bubo has something for you", icon: "icon-192.png", tag: "bubo", renotify: true })));
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(clients.matchAll({ type: "window" }).then((ws) => ws.length ? ws[0].focus() : clients.openWindow("./")));
 });

@@ -97,6 +97,10 @@ const Vault = (() => {
         if (!b64) throw new Error("gone");
         return open(`voice-${dir}/${id}`, b64);
       },
+      async setPush(info) {  // where Bubo finds this phone; the short message tells him to look
+        await call("PUT", "/v/push", JSON.stringify(await seal("push", te.encode(JSON.stringify(info)))), "&print=silent");
+        await this.send({ k: "push" });
+      },
       async clean(days) {
         const end = `${String(Date.now() - days * 864e5).padStart(13, "0")}-`;
         for (const dir of ["in", "out"]) {
@@ -112,12 +116,5 @@ const Vault = (() => {
     };
   }
 
-  async function notifyTopic(link) {
-    const buf = new Uint8Array(64);
-    buf.set(te.encode("bubo-notify")); buf.set(fromB64(link.key), 32);
-    const h = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
-    return "bubo-" + [...h.subarray(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  }
-
-  return { connect, readCode, makeCode, notifyTopic, account, random, randomText, toB64, timeOf };
+  return { connect, readCode, makeCode, account, random, randomText, toB64, timeOf };
 })();

@@ -99,18 +99,17 @@ $("form").onsubmit = async (e) => {
   $("save").disabled = true;
   say("Connecting...", "This can take up to 30 seconds.");
   try {
-    await send("wifi forget");
-    await wait(1000);
     await send(`wifi "${ssid}" ${pass}`);
+    const online = new RegExp(`wifi: saved "${ssid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}", connected`);
     let ok = false;
     for (let i = 0; i < 15 && !ok; i++) {
       await wait(1000);
-      ok = !!(await ask("wifi", /wifi: saved "[^"\n]*", connected/, 1000));
+      ok = !!(await ask("wifi", online, 1000));
     }
     if (ok) {
       $("form").hidden = true;
       $("pass").value = "";
-      say("Bubo is online ♥", "You can unplug it from the computer and put it back in its place. It remembers this Wi-Fi.");
+      say("Bubo is online ♥", "You can unplug it from the computer and put it back in its place. It remembers this Wi-Fi and the ones before it.");
     } else say("Not connected yet", "Check the name and password (capital letters matter) and that the network is 2.4 GHz, then try again.");
   } catch (err) { say("Lost Bubo", "Plug it in again and press Find Bubo."); }
   $("save").disabled = false;
