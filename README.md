@@ -55,7 +55,7 @@ Some screens open on top of the current page and close back to it.
 
 | Overlay | Behaviour |
 |---|---|
-| Pomodoro | 25 minute focus and 5 minute break timer. The LED ring empties during focus and refills in green during the break. |
+| Pomodoro | 25 minute focus and 5 minute break timer. An alarm rings when either one ends, and nothing starts by itself. The LED ring empties during focus and refills in green during the break. |
 | Spotify | Album cover, title, artist and progress bar of the song playing on the linked account. The LED ring takes the two main colours of the cover. |
 | Notes | Text and voice notes from the phone app, shown with the sender's name. |
 | Recording | Records a voice note of up to 30 seconds and sends it to the phone. |
@@ -93,7 +93,8 @@ All gestures come from one touch pad and are distinguished by duration.
 | Screen | Tap | Double tap | Triple tap | Caress | Hold |
 |---|---|---|---|---|---|
 | Any page | Next page | Start pomodoro | Record a voice note | Hearts | Sleep |
-| Pomodoro | Pause or resume | Stop | | Hearts | Sleep |
+| Pomodoro | Pause or resume | Stop | | Hearts | Switch between focus and break |
+| Timer alarm | Stop | Stop | Stop | Stop | Start the other timer |
 | Spotify | Pause or play | Next song | Previous song | Hearts | Close Spotify |
 | Note | Dismiss | Record a reply | Replay | Hearts | Sleep |
 | Recording | Send | Send | Send | | Discard |
@@ -254,7 +255,7 @@ Touch is calibrated at boot, so the head should not be touched while Bubo starts
 | `face neutral\|happy\|sleep\|listen\|love\|curious\|focus` | Show an expression |
 | `tap [1\|2\|3]`, `caress`, `hold`, `love` | Simulate a gesture |
 | `rain` | Show the heart animation for a heart from the phone |
-| `pomo`, `pomo start\|stop\|pause` | Pomodoro control |
+| `pomo`, `pomo start\|break\|stop\|pause` | Pomodoro control |
 | `pomo <focus> <break>` | Timer lengths in minutes |
 | `pomo fast` | 1 minute focus and 30 second break for testing |
 | `weather` | Refresh the weather |
@@ -268,7 +269,7 @@ Touch is calibrated at boot, so the head should not be touched while Bubo starts
 | `chat note <text>`, `chat voice [text]` | Simulate a note from the phone |
 | `rec`, `rec stop`, `rec cancel` | Record a voice note for the phone |
 | `time`, `time HH:MM` | Show or set the time |
-| `wifi`, `wifi "<name>" <password>`, `wifi forget` | Wi-Fi settings |
+| `wifi`, `wifi "<name>" <password>`, `wifi forget "<name>"`, `wifi forget all` | Wi-Fi settings, remembers up to 5 networks |
 | `tz <POSIX TZ>` | Time zone |
 | `touch [s]` | Stream raw touch readings |
 | `tsens <percent>` | Touch sensitivity, default 16 |
@@ -296,17 +297,19 @@ The phone app in [`docs`](docs) is a progressive web app for sending notes, hear
    chat app https://<user>.github.io/<repo>
    pair <Bubo code>
    ```
-6. Install the ntfy app and subscribe on `ntfy.sh` to the topic shown in the app settings to receive notifications. Tapping a notification opens the Bubo app, as long as the app address is set with `chat app`.
+6. Add the app to the phone's Home Screen, open it from there, and tap **Allow notifications** in the app settings. iPhones need iOS 16.4 or newer. Tapping a notification opens the Bubo app.
 
 ### Privacy
 
 The text, voice notes and names in messages are encrypted, and only devices holding one of the two codes can read them. Both codes contain the encryption key and a login, so they should be handled like passwords and never be published.
 
-Google, which runs Firebase, and [ntfy.sh](https://ntfy.sh), which delivers the notifications, can still see IP addresses and when messages are sent. Google can also see the size of each message. Notifications only say that Bubo has something new, never what it is.
+Notifications go through the push service of the phone, for example Apple on an iPhone. Bubo sends it an empty, signed request, and the app shows "Bubo has something for you". Google, which runs Firebase, and the push service can still see IP addresses and when messages are sent. Google can also see the size of each message.
 
 ## Updates
 
-The private chat, the update page and Wi-Fi updates are new in version 2 and have not been tested on a finished robot yet.
+The current release is **version 4**. Bubo only installs a version with a higher number than its own.
+
+The private chat and the USB update page work on a finished robot. Wi-Fi updates, the new timer alarm and app notifications have not been tested on one yet.
 
 ### Update page
 
@@ -314,7 +317,7 @@ The [update page](https://memeepad.github.io/bubo-desk-companion/update.html) in
 
 ### Wi-Fi updates
 
-While Bubo sleeps at night, it checks the app address for a new version every hour, installs it and restarts quietly. Only files signed with the matching private key are accepted. If a new version does not stay connected to Wi-Fi and running for a minute within the first 15 minutes, Bubo returns to the previous one. The next time it is awake, a note tells what is new.
+While Bubo sleeps at night, it checks the app address for a new version every hour, installs it and restarts quietly. Only files signed with the matching private key are accepted. If a new version does not stay connected to Wi-Fi and running for a minute within the first 15 minutes, Bubo returns to the previous one. The next time it is awake, it shows "I learned something new!".
 
 The public key in `firmware/src/update_key.h` and the files in `docs/fw` belong to this repository. Builders who want to publish their own updates need their own key pair, with the private key kept outside the repository.
 
@@ -324,7 +327,7 @@ The public key in `firmware/src/update_key.h` and the files in `docs/fw` belong 
    openssl ec -in "$HOME\bubo-update-key.pem" -pubout -out "$HOME\public.pem"
    ```
 2. Upload this firmware once over USB, so that Bubo knows the new key.
-3. For each release, increase `FW_VERSION` in `firmware/src/version.h`, build, and sign the result from the `firmware` folder. The text is shown on Bubo after the update.
+3. For each release, set a higher `FW_VERSION` in `firmware/src/version.h`, build, and sign the result from the `firmware` folder. The text is stored in `latest.json` as a short description.
    ```powershell
    python -m platformio run
    python tools/release.py "What is new"
@@ -347,7 +350,7 @@ The token is stored only on the device and can be removed with `spotify forget`.
 
 - [Nunito](https://github.com/googlefonts/nunito), SIL Open Font License, see [`firmware/assets/fonts/Nunito-OFL.txt`](firmware/assets/fonts/Nunito-OFL.txt)
 - ES8311 register sequence ported from Espressif's es8311 codec component (Apache-2.0)
-- [LovyanGFX](https://github.com/lovyan03/LovyanGFX), [Adafruit NeoPixel](https://github.com/adafruit/Adafruit_NeoPixel), [ArduinoJson](https://arduinojson.org/), [Open-Meteo](https://open-meteo.com/), [ntfy](https://ntfy.sh)
+- [LovyanGFX](https://github.com/lovyan03/LovyanGFX), [Adafruit NeoPixel](https://github.com/adafruit/Adafruit_NeoPixel), [ArduinoJson](https://arduinojson.org/), [Open-Meteo](https://open-meteo.com/)
 
 ## License
 
