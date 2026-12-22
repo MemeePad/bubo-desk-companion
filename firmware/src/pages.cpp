@@ -315,7 +315,7 @@ class PomoPage : public ui::Page {
     const PomoInfo p = pomoInfo();
     char hm[5];
     daytime::hhmm(hm);
-    return p.leftS != shownLeft || p.phase != shownPhase || p.paused != shownPaused || strncmp(hm, shownTime, 4) != 0 ||
+    return p.leftS != shownLeft || p.phase != shownPhase || p.paused != shownPaused || p.done != shownDone || strncmp(hm, shownTime, 4) != 0 ||
            now - lastCompose >= RECOMPOSE_MS;
   }
   void compose(uint32_t now) {
@@ -323,6 +323,7 @@ class PomoPage : public ui::Page {
     shownLeft = p.leftS;
     shownPhase = p.phase;
     shownPaused = p.paused;
+    shownDone = p.done;
     daytime::hhmm(shownTime);
     lastCompose = now;
     const int ds = daytime::daySec();
@@ -344,7 +345,7 @@ class PomoPage : public ui::Page {
                      d[i] == ':' ? op * 0.7f : op, tracking);
     }
     const style::RGB label = p.phase == 2 ? style::CALM_RGB : daytime::accent(ds);
-    type::draw(*bg, FONT_TITLE, p.paused ? "paused" : p.phase == 2 ? "break" : "focus", W / 2, 300, label,
+    type::draw(*bg, FONT_TITLE, p.done ? "done" : p.paused ? "paused" : p.phase == 2 ? "break" : "focus", W / 2, 300, label,
                type::Align::Center, 0.75f);
   }
 
@@ -354,7 +355,7 @@ class PomoPage : public ui::Page {
   LGFX_Sprite *bg = nullptr;
   uint32_t shownLeft = UINT32_MAX, lastCompose = 0;
   uint8_t shownPhase = 255;
-  bool shownPaused = false;
+  bool shownPaused = false, shownDone = false;
   char shownTime[5] = "";
   ui::Hearts hearts;
 };

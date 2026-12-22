@@ -20,7 +20,6 @@ bool openRaw(const Link &l, const String &label, uint8_t *buf, size_t n);
 String seal(const Link &l, const String &label, const String &plain);
 bool open(const Link &l, const String &label, const char *b64, String &plain);
 
-String notifyTopic(const Link &l);
 bool selfTest();
 
 }

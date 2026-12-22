@@ -4,6 +4,7 @@
 #include <esp_random.h>
 #include <Wire.h>
 #include <WiFi.h>
+#include <ArduinoJson.h>
 #include <Adafruit_NeoPixel.h>
 #include <Preferences.h>
 #include <math.h>
@@ -78,6 +79,9 @@ static uint32_t spotifyIdleSince = 0;
 enum class Pomo : uint8_t { Off, Focus, Break };
 static Pomo pomo = Pomo::Off;
 static bool pomoPaused = false;
+static bool pomoDone = false;
+static uint32_t pomoRingAt = 0, pomoDoneAt = 0;
+constexpr uint32_t ALARM_MS = 60 * 1000UL, ALARM_EVERY_MS = 2500;
 static uint32_t pomoStart = 0, pomoLen = 0, pomoPausedAt = 0;
 static uint32_t pomoFocusS = 25 * 60, pomoBreakS = 5 * 60;
 
@@ -122,6 +126,7 @@ pages::PomoInfo pages::pomoInfo() {
   pages::PomoInfo p;
   p.phase = (uint8_t)pomo;
   p.paused = pomoPaused;
+  p.done = pomoDone;
   const uint32_t el = pomoElapsed(millis());
   p.leftS = pomo == Pomo::Off || el >= pomoLen ? 0 : (pomoLen - el + 999) / 1000;
   p.totalS = pomoLen / 1000;
@@ -130,7 +135,7 @@ pages::PomoInfo pages::pomoInfo() {
 
 static void pomoStartPhase(Pomo ph) {
   pomo = ph;
-  pomoPaused = false;
+  pomoPaused = pomoDone = false;
   pomoStart = millis();
   pomoLen = (ph == Pomo::Focus ? pomoFocusS : pomoBreakS) * 1000;
 }
@@ -142,16 +147,26 @@ static void pomoBegin() {
   Serial.printf("pomodoro: focus %lu:%02lu\n", pomoFocusS / 60, pomoFocusS % 60);
 }
 
+static void pomoBreak() {
+  pomoStartPhase(Pomo::Break);
+  pages::bigEyes.set(Face::Neutral);
+  pages::bigEyes.set(Face::Happy, 5000);
+  react(style::CALM_RGB, 1500);
+  say(Sound::PomoStart);
+  Serial.printf("pomodoro: break %lu:%02lu\n", pomoBreakS / 60, pomoBreakS % 60);
+}
+
 static void pomoEnd(bool withSound) {
   if (pomo == Pomo::Off) return;
   pomo = Pomo::Off;
-  pomoPaused = false;
+  pomoPaused = pomoDone = false;
   if (pages::bigEyes.base() == Face::Focus) pages::bigEyes.set(Face::Neutral);
   if (withSound) say(Sound::PomoStop);
   Serial.println("pomodoro: stopped");
 }
 
 static void pomoTogglePause() {
+  if (pomoDone) return;
   const uint32_t now = millis();
   if (pomoPaused) { pomoStart += now - pomoPausedAt; pomoPaused = false; }
   else { pomoPausedAt = now; pomoPaused = true; }
@@ -160,19 +175,24 @@ static void pomoTogglePause() {
 
 static void updatePomodoro(uint32_t now) {
   if (pomo == Pomo::Off || pomoPaused || pomoElapsed(now) < pomoLen) return;
-  if (pomo == Pomo::Focus) {
-    pomoStartPhase(Pomo::Break);
+  if (!pomoDone) {
+    pomoDone = true;
+    pomoDoneAt = pomoRingAt = now;
     pages::bigEyes.set(Face::Neutral);
-    pages::bigEyes.set(Face::Happy, 5000);
+    pages::bigEyes.set(Face::Happy, ALARM_MS);
+    Serial.printf("pomodoro: %s over, alarm\n", pomo == Pomo::Focus ? "focus" : "break");
+  }
+  if (chat::recording()) {
+    pomoDoneAt = pomoRingAt = now;
+    return;
+  }
+  if (now - pomoDoneAt > ALARM_MS) {
+    pages::bigEyes.set(Face::Neutral);
+    pomoEnd(false);
+  } else if (!touched && (int32_t)(now - pomoRingAt) >= 0) {
+    pomoRingAt = now + ALARM_EVERY_MS;
     react(style::CALM_RGB, 1500);
     say(Sound::Chime, true);
-    Serial.println("pomodoro: focus done -> break");
-  } else {
-    pomo = Pomo::Off;
-    pages::bigEyes.set(Face::Happy, 2500);
-    react(style::CALM_RGB, 1200);
-    say(Sound::BreakOver, true);
-    Serial.println("pomodoro: break over");
   }
 }
 
@@ -229,6 +249,7 @@ static bool isOverlay(ui::Page *p) {
 static ui::Page *desiredPage() {
   if (asleep) return &pages::bubo();
   if (chat::recording()) return &chat::recordPage();
+  if (pomoDone) return &pages::pomodoro();
   if (chat::hasNote()) return &chat::notePage();
   if (pomo != Pomo::Off) return &pages::pomodoro();
   if (spotifyOpen) return &spotify::page();
@@ -463,6 +484,14 @@ static void onGesture(Gesture g) {
     else if (g != Gesture::Caress) chat::stopRecording(true);
     return;
   }
+  if (pomoDone) {
+    const bool wasFocus = pomo == Pomo::Focus;
+    pages::bigEyes.set(Face::Neutral);
+    if (g != Gesture::Hold) pomoEnd(true);
+    else if (wasFocus) pomoBreak();
+    else pomoBegin();
+    return;
+  }
   if (g == Gesture::Caress) {
     love();
     chat::sendHeart();
@@ -477,7 +506,10 @@ static void onGesture(Gesture g) {
   } else if (shown == &pages::pomodoro()) {
     if (g == Gesture::Tap1) pomoTogglePause();
     else if (g == Gesture::Tap2) pomoEnd(true);
-    else if (g == Gesture::Hold) sleepNow();
+    else if (g == Gesture::Hold) {
+      if (pomo == Pomo::Focus) pomoBreak();
+      else pomoBegin();
+    }
   } else if (shown == &spotify::page()) {
     if (g == Gesture::Tap1) { spotify::togglePlay(); say(Sound::PomoPause); react(accentNow(), 400, 0.5f); }
     else if (g == Gesture::Tap2) { spotify::next(); say(Sound::Skip); }
@@ -673,7 +705,7 @@ static void updateChat() {
   ota::setAllowed(asleep && wasSleepTime);
   if (ota::staged() && asleep && wasSleepTime && tr == Tr::None) ota::restart(true);
   String whatsNew;
-  if (!asleep && !chat::recording() && ota::takeNews(whatsNew)) chat::fakeNote("I learned something new! " + whatsNew, false, "Bubo");
+  if (!asleep && !chat::recording() && ota::takeNews(whatsNew)) chat::fakeNote("I learned something new!", false, "Bubo");
   chat::setVoiceGain(gainNow(true));
   if (chat::takeArrived() && !asleep) {
     say(Sound::Love);
@@ -708,18 +740,96 @@ static void applyTimezone() {
   tzset();
 }
 
+struct Net { String ssid, pass; };
+static constexpr int MAX_NETS = 5;
+static constexpr uint32_t WIFI_TRY_MS = 15000, WIFI_FIRST_TRY_MS = 25000;
+static Net nets[MAX_NETS];
+static int netCount = 0, netIdx = 0;
+static uint32_t wifiNextTry = 0;
+
+static void saveNets() {
+  JsonDocument doc;
+  JsonArray list = doc.to<JsonArray>();
+  for (int i = 0; i < netCount; i++) {
+    JsonArray n = list.add<JsonArray>();
+    n.add(nets[i].ssid);
+    n.add(nets[i].pass);
+  }
+  String out;
+  serializeJson(doc, out);
+  prefs.putString("nets", out);
+}
+
+static void saveLastNet() {
+  if (prefs.getString("ssid", "") != nets[netIdx].ssid) prefs.putString("ssid", nets[netIdx].ssid);
+  if (prefs.getString("pass", "") != nets[netIdx].pass) prefs.putString("pass", nets[netIdx].pass);
+}
+
+static int findNet(const String &ssid) {
+  for (int i = 0; i < netCount; i++)
+    if (nets[i].ssid == ssid) return i;
+  return -1;
+}
+
+static int rememberNet(const String &ssid, const String &pass) {
+  int i = findNet(ssid);
+  if (i < 0) {
+    if (netCount == MAX_NETS) {
+      for (int k = 1; k < MAX_NETS; k++) nets[k - 1] = nets[k];
+      netCount--;
+    }
+    i = netCount++;
+  }
+  nets[i] = {ssid, pass};
+  saveNets();
+  return i;
+}
+
+static void forgetNet(int i) {
+  for (int k = i + 1; k < netCount; k++) nets[k - 1] = nets[k];
+  nets[--netCount] = Net();
+  if (netIdx >= netCount) netIdx = 0;
+  saveNets();
+  if (netCount) saveLastNet();
+  else {
+    prefs.remove("ssid");
+    prefs.remove("pass");
+  }
+}
+
+static void connectNet(int i, uint32_t patience) {
+  netIdx = i;
+  WiFi.disconnect();
+  WiFi.begin(nets[i].ssid.c_str(), nets[i].pass.c_str());
+  wifiNextTry = millis() + patience;
+  Serial.printf("wifi: connecting to \"%s\"...\n", nets[i].ssid.c_str());
+}
+
 static void startWifi() {
-  String ssid = prefs.getString("ssid", "");
-  if (!ssid.length()) {
-    Serial.println("wifi: no network saved (use: wifi \"Network name\" password)");
-    return;
+  JsonDocument doc;
+  if (!deserializeJson(doc, prefs.getString("nets", "[]")))
+    for (JsonArray n : doc.as<JsonArray>())
+      if (netCount < MAX_NETS) nets[netCount++] = {n[0] | "", n[1] | ""};
+  const String last = prefs.getString("ssid", "");
+  if (last.length()) {
+    const int i = findNet(last);
+    netIdx = i >= 0 ? i : rememberNet(last, prefs.getString("pass", ""));
   }
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) { ntpKick = true; }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
-  WiFi.begin(ssid.c_str(), prefs.getString("pass", "").c_str());
   configTzTime(tzPosix.c_str(), "pool.ntp.org", "time.google.com");
-  Serial.printf("wifi: connecting to \"%s\"...\n", ssid.c_str());
+  if (netCount) connectNet(netIdx, WIFI_TRY_MS);
+  else Serial.println("wifi: no network saved (use: wifi \"Network name\" password)");
+}
+
+static void updateWifi(uint32_t now) {
+  if (WiFi.status() == WL_CONNECTED) {
+    wifiNextTry = now + WIFI_TRY_MS;
+    return;
+  }
+  if (netCount < 2 || (int32_t)(now - wifiNextTry) < 0) return;
+  connectNet((netIdx + 1) % netCount, WIFI_TRY_MS);
 }
 
 static bool setManualTime(int hh, int mm) {
@@ -750,7 +860,7 @@ Bubo console
   love                     same as a caress
   tap [1|2|3] | caress | hold   simulate gestures
   pomo                     pomodoro status (double-tap Bubo to start)
-  pomo start | stop | pause
+  pomo start | break | stop | pause
   pomo <focus> <break>     minutes (default 25 5, saved)
   pomo fast                1 min focus + 30 s break, to test (not saved)
   weather                  weather status (refresh)
@@ -768,7 +878,8 @@ Bubo console
   chat note <text> | chat voice [text]   fake a note from the phone
   rec [stop|cancel]        record a voice note for the phone
   time | time <HH:MM>      show / set the time by hand
-  wifi | wifi "<name>" <password> | wifi forget
+  wifi | wifi "<name>" <password>   show | add a network (keeps up to 5)
+  wifi forget "<name>" | wifi forget all
   tz <POSIX TZ>            time zone (default Europe/Rome)
   vol <0-100>              speaker volume
   tone <hz> <ms>           play a tone
@@ -882,6 +993,7 @@ static void handleCommand(String line) {
     int f, br;
     if (args == "start") { if (pomo == Pomo::Off) pomoBegin(); }
     else if (args == "stop") pomoEnd(true);
+    else if (args == "break") pomoBreak();
     else if (args == "pause") { if (pomo != Pomo::Off) pomoTogglePause(); }
     else if (args == "fast") { pomoFocusS = 60; pomoBreakS = 30; }
     else if (sscanf(args.c_str(), "%d %d", &f, &br) == 2 && f >= 1 && f <= 120 && br >= 1 && br <= 60) {
@@ -889,7 +1001,7 @@ static void handleCommand(String line) {
       pomoBreakS = br * 60;
       prefs.putUShort("pomoF", f);
       prefs.putUShort("pomoB", br);
-    } else if (args.length()) Serial.println("usage: pomo | pomo start|stop|pause | pomo <focus> <break> | pomo fast");
+    } else if (args.length()) Serial.println("usage: pomo | pomo start|break|stop|pause | pomo <focus> <break> | pomo fast");
     const pages::PomoInfo p = pages::pomoInfo();
     Serial.printf("pomodoro %s%s, %lu:%02lu left, focus %lu:%02lu, break %lu:%02lu\n",
                   pomo == Pomo::Focus ? "focus" : pomo == Pomo::Break ? "break" : "off", pomoPaused ? " (paused)" : "",
@@ -921,30 +1033,47 @@ static void handleCommand(String line) {
     daytime::hhmm(hm);
     Serial.printf("time %.2s:%.2s (%s)\n", hm, hm + 2, daytime::valid() ? "ok" : "not set yet");
   } else if (cmd == "wifi") {
+    const bool forget = args.startsWith("forget ");
     if (args == "forget") {
-      prefs.remove("ssid");
-      prefs.remove("pass");
-      WiFi.disconnect(true);
-      Serial.println("wifi: forgotten");
+      WiFi.disconnect();
+      wifiNextTry = millis() + WIFI_TRY_MS;
+      Serial.println("wifi: disconnected (to forget: wifi forget \"name\" | wifi forget all)");
+    } else if (args == "forget all") {
+      while (netCount) forgetNet(0);
+      WiFi.disconnect();
+      Serial.println("wifi: all forgotten");
     } else if (args.length()) {
-      String ssid, pass;
-      if (args[0] == '"') {
-        const int q = args.indexOf('"', 1);
-        ssid = args.substring(1, q < 0 ? args.length() : q);
-        pass = q < 0 ? "" : args.substring(q + 1);
+      String what = forget ? args.substring(7) : args, ssid, pass;
+      what.trim();
+      if (what[0] == '"') {
+        const int q = what.indexOf('"', 1);
+        ssid = what.substring(1, q < 0 ? what.length() : q);
+        pass = q < 0 ? "" : what.substring(q + 1);
       } else {
-        const int s = args.indexOf(' ');
-        ssid = s < 0 ? args : args.substring(0, s);
-        pass = s < 0 ? "" : args.substring(s + 1);
+        const int s = forget ? -1 : what.indexOf(' ');
+        ssid = s < 0 ? what : what.substring(0, s);
+        pass = s < 0 ? "" : what.substring(s + 1);
       }
       pass.trim();
-      prefs.putString("ssid", ssid);
-      prefs.putString("pass", pass);
-      startWifi();
+      if (forget) {
+        const int i = findNet(ssid);
+        if (i >= 0) {
+          const bool current = i == netIdx;
+          if (i < netIdx) netIdx--;
+          forgetNet(i);
+          if (current) {
+            WiFi.disconnect();
+            if (netCount) connectNet(netIdx, WIFI_TRY_MS);
+          }
+        }
+        Serial.println(i >= 0 ? "wifi: forgotten" : "wifi: I don't know that one");
+      } else if (ssid.length()) connectNet(rememberNet(ssid, pass), WIFI_FIRST_TRY_MS);
     } else {
-      Serial.printf("wifi: saved \"%s\", %s\n", prefs.getString("ssid", "").c_str(),
+      Serial.printf("wifi: saved \"%s\", %s\n", netCount ? nets[netIdx].ssid.c_str() : "",
                     WiFi.status() == WL_CONNECTED ? ("connected, " + WiFi.localIP().toString()).c_str()
                                                   : "not connected");
+      for (int i = 0; i < netCount; i++)
+        if (i != netIdx) Serial.printf("wifi: also knows \"%s\"\n", nets[i].ssid.c_str());
     }
   } else if (cmd == "tz") {
     if (args.length()) {
@@ -1032,6 +1161,7 @@ static void pollSerial() {
 }
 
 void setup() {
+  Serial.setRxBufferSize(2048);
   Serial.begin(115200);
   delay(300);
   Serial.println("\n=== Bubo ===");
@@ -1114,9 +1244,11 @@ void loop() {
   web::loop();
   const uint32_t now = millis();
   pollSerial();
+  updateWifi(now);
   updateTouch(now);
   if (ntpKick) {
     ntpKick = false;
+    if (netCount) saveLastNet();
     configTzTime(tzPosix.c_str(), "pool.ntp.org", "time.google.com");
     Serial.println("wifi: connected, syncing time");
     weather::refreshNow();

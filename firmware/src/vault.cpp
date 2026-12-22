@@ -118,16 +118,6 @@ bool open(const Link &l, const String &label, const char *b64, String &plain) {
   return ok;
 }
 
-String notifyTopic(const Link &l) {
-  uint8_t in[64] = {}, h[32];
-  memcpy(in, "bubo-notify", 11);
-  memcpy(in + 32, l.key, 32);
-  mbedtls_sha256(in, sizeof in, h, 0);
-  char hex[25];
-  for (int i = 0; i < 12; i++) snprintf(hex + 2 * i, 3, "%02x", h[i]);
-  return String("bubo-") + hex;
-}
-
 bool selfTest() {
   Link l;
   for (int i = 0; i < 32; i++) l.key[i] = i * 7 + 1;

@@ -7,6 +7,7 @@ namespace pages {
 struct PomoInfo {
   uint8_t phase = 0;
   bool paused = false;
+  bool done = false;
   uint32_t leftS = 0, totalS = 1;
 };
 PomoInfo pomoInfo();

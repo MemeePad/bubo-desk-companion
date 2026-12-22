@@ -17,6 +17,7 @@
 #include "ota.h"
 #include "style.h"
 #include "type.h"
+#include "push.h"
 #include "vault.h"
 
 namespace chat {
@@ -207,15 +208,20 @@ String newId() {
   return id;
 }
 
-void ping() {
-  HTTPClient http;
-  if (!http.begin(tls, "https://ntfy.sh/" + vault::notifyTopic(link_))) return;
-  http.addHeader("Title", "Bubo");
-  if (app.length()) http.addHeader("Click", app + "/");
-  const int code = http.POST("Bubo has something for you");
-  http.end();
-  tls.stop();
-  if (code != 200) Serial.printf("chat: notification failed (%d)\n", code);
+int pingsLeft = 0;
+push::Target phone;
+volatile bool phoneWanted = true;
+bool phoneTest = false;
+uint32_t pingAt = 0;
+void pingSoon() { pingsLeft = 5; pingAt = millis(); }
+bool ping() {
+  if (phoneWanted) return false;
+  if (!phone.ok) return true;
+  dbHttp.end();
+  dbTls.stop();
+  const push::Result r = push::send(tls, phone, app.length() ? app : link_.db);
+  if (r == push::Result::Gone) phone.ok = false;
+  return r != push::Result::Failed;
 }
 
 bool sendSealed(const String &id, JsonDocument &m) {
@@ -234,7 +240,7 @@ bool publishText(const OutMsg &m) {
   doc["k"] = m.tags;
   if (m.body.length()) doc["x"] = m.body;
   const bool ok = sendSealed(id, doc);
-  if (ok && m.prio >= 3) ping();
+  if (ok && m.prio >= 3) pingSoon();
   return ok;
 }
 
@@ -258,7 +264,7 @@ bool uploadVoice() {
     doc["z"] = n;
     ok = sendSealed(id, doc);
   }
-  if (ok) ping();
+  if (ok) pingSoon();
   Serial.printf("chat: voice %u bytes %s\n", (unsigned)n, ok ? "sent" : "FAILED");
   return ok;
 }
@@ -368,6 +374,24 @@ void addNote(Note &n) {
   arrived = true;
 }
 
+void loadPhone() {
+  if (!dbBegin("/v/push", "")) return;
+  const int code = dbHttp.GET();
+  const String body = code == 200 ? dbHttp.getString() : String();
+  dbHttp.end();
+  dbResult(code);
+  if (code != 200) return;
+  phoneWanted = false;
+  phone.ok = false;
+  String plain;
+  const int end = body.lastIndexOf('"');
+  if (body.startsWith("\"") && end > 0 && vault::open(link_, "push", body.substring(1, end).c_str(), plain))
+    push::parse(plain, phone);
+  Serial.printf("chat: app notifications %s\n", phone.ok ? "on" : "not set up");
+  if (phone.ok && phoneTest) pingSoon();
+  phoneTest = false;
+}
+
 void handleMessage(const String &id, const char *b64) {
   String plain;
   JsonDocument m;
@@ -376,6 +400,10 @@ void handleMessage(const String &id, const char *b64) {
     return;
   }
   const String kind = m["k"] | "";
+  if (kind == "push") {
+    phoneWanted = phoneTest = true;
+    return;
+  }
   Note n;
   n.id = id;
   n.text = m["x"] | "";
@@ -426,8 +454,10 @@ int poll() {
 void selfTest() {
   bool ok = vault::selfTest();
   const int db = link_.ok ? poll() : 0;
+  if (link_.ok && phoneWanted) loadPhone();
   Serial.printf("selftest: chat %s\n", !link_.ok ? "NOT PAIRED" : db == 200 ? "OK" : "FAIL");
   dbTls.stop();
+  if (link_.ok) Serial.printf("selftest: notifications %s\n", !phoneWanted && !phone.ok ? "off" : ping() ? "OK" : "FAIL");
   ota::check(app);
   Serial.printf("selftest: done, free %u KB, lowest %u KB\n", (unsigned)(ESP.getFreeHeap() >> 10),
                 (unsigned)(ESP.getMinFreeHeap() >> 10));
@@ -448,6 +478,8 @@ void task(void *) {
       loginAfter = millis();
       since = "";
       prefs->remove("vtSince");
+      phone.ok = false;
+      phoneWanted = true;
       if (newCode.length()) {
         if (vault::pair(*prefs, newCode, link_)) Serial.println("chat: paired");
         else Serial.println("chat: that code is not complete");
@@ -485,9 +517,14 @@ void task(void *) {
           xSemaphoreGive(lock);
         } else vTaskDelay(pdMS_TO_TICKS(1500));
       }
+      if (pingsLeft && (int32_t)(millis() - pingAt) >= 0) {
+        pingsLeft = ping() ? 0 : pingsLeft - 1;
+        pingAt = millis() + 5000;
+      }
       if (millis() - lastPoll >= POLL_MS && rec != Rec::Recording) {
         lastPoll = millis();
         poll();
+        if (phoneWanted) loadPhone();
       }
     } else if (rec == Rec::Sending) {
       recDoneAt = millis();
