@@ -1,7 +1,7 @@
 {
-  "v": 2,
-  "size": 1950672,
-  "sha256": "71c7dc9c4224e7a606ce98cc72d7e318c38d2e15becf2e7a229e0b6e7c4cc49c",
-  "note": "You can now chat in private, and I can learn new things while I sleep.",
-  "sig": "MEUCIQDHBuQUtyzhH8h9eSJtdPxnvOWB54vgT4ooVxepJ2MMRgIgFYkxG+ByelzjZo74VcFCXUVfL7p3PxWKjukT9cpG6EA="
+  "v": 4,
+  "size": 1961600,
+  "sha256": "565359c0ddc4a2eb5eac7687706ada1a1cab2331f27d6945ca86cd4667a6426d",
+  "note": "Notifications from the Bubo app.",
+  "sig": "MEUCIEfvgVXjVughjrjgUff4TvnPFodCZiW38YdpKVw5oNQyAiEAy+G6EHNIT0JNSzu0cwME0kbjsWVcxgnkhqmlFcl/gM4="
 }
